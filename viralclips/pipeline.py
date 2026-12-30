@@ -21,7 +21,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import analyze, config, download, probe, reframe, render, subtitles, transcribe, translate
+from . import analyze, config, download, probe, reframe, render, subtitles, transcribe, translate, upload, voice
 
 _JOBS_LOCK = threading.RLock()
 _JOB_LOCKS: dict[str, threading.RLock] = {}
@@ -104,7 +104,12 @@ def _append_log(job_id: str, message: str) -> None:
     _update(job_id, message=last[:300])
 
 
-def create_job(url: str, subtitle_lang: str | None = None) -> dict:
+def create_job(
+    url: str,
+    subtitle_lang: str | None = None,
+    voiceover: bool | None = None,
+    auto_upload: bool | None = None,
+) -> dict:
     job_id = uuid.uuid4().hex[:10]
     job = {
         "id": job_id,
@@ -119,6 +124,8 @@ def create_job(url: str, subtitle_lang: str | None = None) -> dict:
         "engine": config.ai_engine_available(),
         "transcriber": config.transcribe_engine_available(),
         "subtitle_lang": translate.normalize_lang(config.SUBTITLE_LANG if subtitle_lang is None else subtitle_lang),
+        "voiceover": config.VOICEOVER if voiceover is None else bool(voiceover),
+        "auto_upload": config.YOUTUBE_AUTO_UPLOAD if auto_upload is None else bool(auto_upload),
         "created_at": _now(),
         "updated_at": _now(),
         "error": None,
@@ -232,9 +239,20 @@ def run_job(job_id: str) -> None:
         _update(job_id, engine=eng, moments=moments)
 
         # Idioma final de los subtítulos (original / es / en). Solo se traduce si hace falta.
-        wanted_lang = translate.normalize_lang((load_job(job_id) or {}).get("subtitle_lang") or config.SUBTITLE_LANG)
+        job_now = load_job(job_id) or {}
+        wanted_lang = translate.normalize_lang(job_now.get("subtitle_lang") or config.SUBTITLE_LANG)
         source_lang = translate.normalize_lang(transcript.get("language"))
         need_translation = wanted_lang in translate.LANG_NAMES and wanted_lang != source_lang
+        want_voice = bool(job_now.get("voiceover")) and voice.available()
+        want_upload = bool(job_now.get("auto_upload"))
+        if bool(job_now.get("voiceover")) and not voice.available():
+            log("Voz IA no disponible: falta instalar edge-tts (pip install edge-tts).")
+        if want_voice and not config.GEMINI_API_KEY:
+            log("Voz IA: falta GEMINI_API_KEY para escribir el comentario; los clips van sin voz.")
+            want_voice = False
+        if want_upload and not (upload.configured() and upload.connected()):
+            log("Subida automática omitida: configura YouTube y pulsa «Conectar YouTube».")
+            want_upload = False
 
         clips: list[dict] = []
         total = max(1, len(moments))
@@ -284,6 +302,33 @@ def run_job(job_id: str) -> None:
             elif wanted_lang in translate.LANG_NAMES and chunks:
                 log(f"Los subtítulos ya están en {translate.LANG_NAMES[wanted_lang]}; no se traducen.")
 
+            # Voz con IA: comentario breve (Gemini) narrado con edge-tts encima del clip
+            voice_info = None
+            voice_path = None
+            if want_voice and chunks:
+                vlang = voice.voice_lang_for(wanted_lang, transcript.get("language"))
+                _update(job_id, message=f"Creando la voz con IA del clip {idx}/{total}...")
+                t_v = time.time()
+                try:
+                    script = voice.make_script(
+                        " ".join(c["text"] for c in chunks), vlang, seg_dur, m.get("hook", ""), log=log
+                    )
+                    if script:
+                        voice_path, vdur = voice.synthesize(
+                            script, vlang, jd / f"voice_{idx}.mp3", max_duration=seg_dur, log=log
+                        )
+                        voice_info = {
+                            "text": script,
+                            "file": voice_path.name,
+                            "lang": vlang,
+                            "duration": round(vdur, 1),
+                        }
+                        log(f"Voz IA lista ({len(script.split())} palabras, {vdur:.1f}s) en {time.time() - t_v:.1f}s")
+                except Exception as exc:  # noqa: BLE001
+                    log(f"No se pudo crear la voz IA ({str(exc).splitlines()[0][:160]}); el clip va sin voz.")
+                    voice_info = None
+                    voice_path = None
+
             ass_path = jd / f"clip_{idx}.ass"
             ass_path.write_text(
                 subtitles.build_ass(transcript, m_start, m_end, m["hook"], chunks=captions),
@@ -305,6 +350,7 @@ def run_job(job_id: str) -> None:
                 ass_name=ass_path.name,
                 work_dir=jd,
                 has_audio=sinfo["has_audio"],
+                voiceover=voice_path,
                 log=log,
             )
 
@@ -318,6 +364,7 @@ def run_job(job_id: str) -> None:
                 "hook": m.get("hook", ""),
                 "captions": captions,
                 "subtitle_lang": wanted_lang if captions else "original",
+                "voiceover": voice_info,
                 "reason": m.get("reason", ""),
                 "text": m.get("text", ""),
                 "source": m.get("source", "local"),
@@ -337,6 +384,21 @@ def run_job(job_id: str) -> None:
             clips.append(clip)
             _update(job_id, clips=clips, progress=base_pct + int(20 / total))
             log(f"Clip {idx} listo: {m_start:.1f}-{m_end:.1f}s, score {clip['score']}, layout {plan['layout']}")
+
+            # Subida automática a YouTube (si está conectada y el trabajo lo pidió)
+            if want_upload:
+                try:
+                    _update(job_id, message=f"Subiendo el clip {idx}/{total} a YouTube...")
+                    desc = f"{clip.get('hook', '')}\n\n#Shorts"
+                    if voice_info:
+                        desc += f"\n\nVoz: {voice_info['text']}"
+                    up = upload.upload_video(final_path, title=clip.get("title") or f"Clip {idx}", description=desc, log=log)
+                    clip["youtube_url"] = up["url"]
+                    clip["youtube_id"] = up["id"]
+                    clips[-1] = clip
+                    _update(job_id, clips=clips)
+                except Exception as exc:  # noqa: BLE001
+                    log(f"No se pudo subir el clip {idx} a YouTube: {str(exc).splitlines()[0][:200]}")
 
         # Guardar transcripción final (con palabras de los tramos elegidos) y limpiar temporales
         (jd / "transcript.json").write_text(json.dumps(transcript, ensure_ascii=False), encoding="utf-8")
@@ -411,6 +473,8 @@ def rerender_clip(job_id: str, index: int, hook: str | None = None, title: str |
             ),
             encoding="utf-8",
         )
+        voice_file = (clip.get("voiceover") or {}).get("file")
+        voice_path = (jd / voice_file) if voice_file and (jd / voice_file).exists() else None
         offset = float(clip.get("section_offset", 0.0))
         plan = clip.get("plan") or {
             "layout": clip.get("layout", "crop"),
@@ -425,6 +489,7 @@ def rerender_clip(job_id: str, index: int, hook: str | None = None, title: str |
             ass_name=ass_path.name,
             work_dir=jd,
             has_audio=True,
+            voiceover=voice_path,
             log=log,
         )
         clip["hook"] = new_hook
@@ -437,17 +502,58 @@ def rerender_clip(job_id: str, index: int, hook: str | None = None, title: str |
         return clip
 
 
+def upload_clip(
+    job_id: str, index: int, privacy: str | None = None, title: str | None = None, log=None
+) -> dict:
+    """Sube a YouTube un clip ya renderizado y guarda su enlace en el trabajo."""
+    with _job_lock(job_id):
+        job = load_job(job_id)
+        if job is None:
+            raise KeyError("Trabajo no encontrado")
+        clips = job.get("clips") or []
+        if index < 1 or index > len(clips):
+            raise KeyError("Clip no encontrado")
+        clip = clips[index - 1]
+        jd = _job_dir(job_id)
+        final_path = jd / clip["file"]
+        if not final_path.exists():
+            raise RuntimeError("Falta el archivo del clip para subirlo.")
+        if title is not None:
+            clip["title"] = " ".join(str(title).split())[:100] or clip.get("title", "")
+        logger = log or (lambda msg: _append_log(job_id, msg))
+        desc = f"{clip.get('hook', '')}\n\n#Shorts"
+        vo = clip.get("voiceover") or {}
+        if vo.get("text"):
+            desc += f"\n\nVoz: {vo['text']}"
+        up = upload.upload_video(
+            final_path,
+            title=clip.get("title") or f"Clip {index}",
+            description=desc,
+            privacy=privacy,
+            log=logger,
+        )
+        clip["youtube_url"] = up["url"]
+        clip["youtube_id"] = up["id"]
+        clip["uploaded_at"] = _now()
+        clips[index - 1] = clip
+        job["clips"] = clips
+        save_job(job)
+        return clip
+
+
 def process_url_cli(
     url: str,
     out_dir: Path | None = None,
     clips: int | None = None,
     subtitle_lang: str | None = None,
+    voiceover: bool | None = None,
+    auto_upload: bool | None = None,
     log=print,
 ) -> list[Path]:
     """Procesa un video de forma síncrona y copia los clips a `out_dir`."""
     if clips:
         config.CLIPS_PER_VIDEO = max(1, int(clips))
-    job = create_job(url, subtitle_lang=subtitle_lang)
+    job = create_job(url, subtitle_lang=subtitle_lang, voiceover=voiceover, auto_upload=auto_upload)
     job_id = job["id"]
     last_line = ""
     while True:

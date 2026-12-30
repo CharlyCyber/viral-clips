@@ -5,3 +5,4 @@ faster-whisper
 opencv-python-headless>=4.8,<5
 pillow
 httpx
+edge-tts

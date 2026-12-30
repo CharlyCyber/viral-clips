@@ -33,7 +33,7 @@
   .wrap{position:relative; z-index:1; max-width:1120px; margin:0 auto; padding:24px 22px 64px}
 
   /* ---------- topbar ---------- */
-  .top{display:flex; align-items:center; justify-content:space-between; gap:16px; margin-bottom:56px}
+  .top{display:flex; align-items:center; justify-content:space-between; gap:16px; margin-bottom:56px; flex-wrap:wrap}
   .brand{display:flex; align-items:center; gap:13px; font-weight:800; letter-spacing:-.02em; font-size:18px}
   .logo{
     width:42px; height:42px; border-radius:50%; display:grid; place-items:center; position:relative;
@@ -42,12 +42,15 @@
   }
   .logo::after{content:''; position:absolute; inset:-5px; border-radius:50%; border:1px solid rgba(69,230,255,.25)}
   .logo svg{width:16px; height:16px; fill:var(--cyan); margin-left:2px}
+  .top-right{display:flex; align-items:center; gap:10px; flex-wrap:wrap}
   .chip{
     display:inline-flex; align-items:center; gap:9px; padding:9px 16px; font-size:12.5px; color:var(--text);
     background:var(--glass); border:1px solid var(--line); border-radius:999px;
     backdrop-filter:blur(16px); -webkit-backdrop-filter:blur(16px);
     box-shadow:inset 0 1px 0 rgba(255,255,255,.12), 0 10px 26px rgba(0,0,0,.35);
   }
+  .chip.action-chip{padding:3px}
+  .chip.action-chip .btn{padding:8px 15px; font-size:12px}
   .dot{width:7px; height:7px; border-radius:50%; background:var(--cyan); box-shadow:0 0 10px var(--cyan), 0 0 18px rgba(69,230,255,.6)}
 
   /* ---------- hero ---------- */
@@ -63,16 +66,18 @@
 
   /* ---------- form ---------- */
   .form-card{
-    display:flex; gap:10px; max-width:820px; margin:0 auto; padding:10px; border-radius:999px;
+    display:flex; gap:10px; max-width:820px; margin:0 auto; padding:10px; border-radius:32px;
     background:linear-gradient(180deg, rgba(255,255,255,.09), rgba(255,255,255,.035));
     border:1px solid var(--line); backdrop-filter:blur(20px); -webkit-backdrop-filter:blur(20px);
     box-shadow:inset 0 1px 0 rgba(255,255,255,.18), 0 26px 60px rgba(0,0,0,.45);
+    align-items:stretch;
   }
-  .form-card input{
+  .form-card input, .form-card textarea{
     flex:1; min-width:0; background:transparent; border:0; outline:0; color:var(--text);
     font-size:15.5px; padding:14px 20px; font-family:inherit;
   }
-  .form-card input::placeholder{color:var(--dim)}
+  .form-card textarea{resize:vertical; min-height:52px; max-height:170px; line-height:1.45}
+  .form-card input::placeholder, .form-card textarea::placeholder{color:var(--dim)}
   .form-card select{
     appearance:none; -webkit-appearance:none; cursor:pointer; font-family:inherit; font-size:13px; font-weight:600;
     color:var(--text); padding:0 36px 0 16px; outline:0; border-radius:999px;
@@ -101,7 +106,19 @@
     box-shadow:inset 0 1px 0 rgba(255,255,255,.14), 0 6px 16px rgba(0,0,0,.25);
   }
   .btn-ghost:hover{border-color:rgba(69,230,255,.45); box-shadow:inset 0 1px 0 rgba(255,255,255,.14), 0 0 0 1px rgba(69,230,255,.15), 0 6px 18px rgba(69,230,255,.12)}
-  .hint{text-align:center; color:var(--dim); font-size:12.5px; margin-top:16px}
+  .btn-ghost:disabled{opacity:.55; cursor:not-allowed}
+
+  /* switches */
+  .options{display:flex; gap:20px; align-items:center; justify-content:center; flex-wrap:wrap; margin-top:16px}
+  .switch{display:inline-flex; align-items:center; gap:9px; font-size:13px; font-weight:600; color:var(--muted); cursor:pointer; user-select:none}
+  .switch input{position:absolute; opacity:0; pointer-events:none; width:0; height:0}
+  .switch .track{width:38px; height:22px; border-radius:999px; background:rgba(8,12,18,.7); border:1px solid var(--line); position:relative; transition:.2s; box-shadow:inset 0 2px 4px rgba(0,0,0,.4); flex:none}
+  .switch .track::after{content:''; position:absolute; top:2px; left:2px; width:16px; height:16px; border-radius:50%; background:var(--muted); transition:.2s}
+  .switch input:checked + .track{background:rgba(69,230,255,.18); border-color:rgba(69,230,255,.6); box-shadow:0 0 12px rgba(69,230,255,.3), inset 0 2px 4px rgba(0,0,0,.3)}
+  .switch input:checked + .track::after{left:18px; background:var(--cyan); box-shadow:0 0 8px rgba(69,230,255,.7)}
+  .switch input:focus-visible + .track{outline:2px solid rgba(69,230,255,.6); outline-offset:2px}
+  .switch.disabled{opacity:.45; cursor:not-allowed}
+  .hint{text-align:center; color:var(--dim); font-size:12.5px; margin-top:14px}
 
   /* ---------- status ---------- */
   .status{
@@ -138,6 +155,7 @@
   /* ---------- results ---------- */
   .results{margin-top:48px; display:none}
   .results.show{display:block}
+  .job-group + .job-group{margin-top:52px}
   .src{display:flex; align-items:flex-end; justify-content:space-between; gap:16px; flex-wrap:wrap; margin-bottom:22px}
   .src h2{font-size:23px; margin:0 0 7px; letter-spacing:-.02em; line-height:1.25}
   .src .meta{color:var(--muted); font-size:13px}
@@ -171,6 +189,9 @@
     box-shadow:inset 0 2px 5px rgba(20,35,70,.22), inset 0 -1px 0 rgba(255,255,255,.8), 0 6px 16px rgba(0,0,0,.3);
   }
   .hook-row input:focus{box-shadow:inset 0 2px 5px rgba(20,35,70,.22), 0 0 0 2px rgba(69,230,255,.65), 0 0 18px rgba(69,230,255,.35)}
+  .voice{background:rgba(69,230,255,.06); border:1px solid rgba(69,230,255,.22); border-radius:16px; padding:12px 15px}
+  .voice label{display:flex; align-items:center; gap:7px; font-size:10.5px; font-weight:700; letter-spacing:.12em; text-transform:uppercase; color:var(--cyan); margin-bottom:6px}
+  .voice p{margin:0; font-size:13px; line-height:1.55; color:var(--text)}
   .clip-actions{display:flex; gap:10px; margin-top:auto; padding-top:4px; flex-wrap:wrap; align-items:center}
   .link-btn{
     text-decoration:none; color:#fff; border-radius:999px; padding:12px 19px; font-size:13px; font-weight:700;
@@ -181,6 +202,8 @@
   }
   .link-btn:hover{filter:brightness(1.1)}
   .link-btn:active{transform:translateY(1px)}
+  .link-btn.yt{background:linear-gradient(180deg,#ff5a7a,#e11d48); box-shadow:0 8px 22px rgba(225,29,72,.4), inset 0 1px 0 rgba(255,255,255,.3)}
+  .yt-slot{display:inline-flex}
   .rendering{font-size:12.5px; color:var(--cyan); display:none; align-items:center; gap:6px}
   .rendering.show{display:inline-flex}
 
@@ -216,7 +239,7 @@
   @media (max-width:700px){
     .grid{grid-template-columns:1fr}
     .form-card{flex-direction:column; border-radius:26px; padding:12px; gap:9px}
-    .form-card input{padding:12px 14px; text-align:center}
+    .form-card input, .form-card textarea{padding:12px 14px; text-align:center}
     .form-card select{padding:12px 36px 12px 16px; text-align:center; text-align-last:center;
       background-position:right 16px center}
     .form-card .btn{width:100%}
@@ -232,17 +255,20 @@
       <div class="logo"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></div>
       Viral Clips
     </div>
-    <div class="chip" id="engineChip"><span class="dot"></span><span id="engineText">Motor local</span></div>
+    <div class="top-right">
+      <div class="chip action-chip" id="ytChip" style="display:none"></div>
+      <div class="chip" id="engineChip"><span class="dot"></span><span id="engineText">Motor local</span></div>
+    </div>
   </header>
 
   <section class="hero">
     <div class="eyebrow">Alternativa libre · sin marca de agua · sin límites</div>
     <h1>Un video largo.<br><span class="grad">Tus 2 mejores clips.</span></h1>
-    <p class="sub">Pega un enlace de YouTube y la herramienta elige los 2 momentos con más potencial viral, los recorta en vertical 9:16 con encuadre automático, subtítulos y un gancho editable para que escojas.</p>
+    <p class="sub">Pega uno o varios enlaces de YouTube y la herramienta elige los 2 momentos con más potencial viral, los recorta en vertical 9:16 con encuadre automático, subtítulos y un gancho editable. Puedes añadir voz con IA y subir los clips a YouTube.</p>
   </section>
 
   <form class="form-card" id="form">
-    <input id="url" type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://www.youtube.com/watch?v=..." aria-label="Enlace de YouTube">
+    <textarea id="url" rows="2" inputmode="url" autocomplete="off" spellcheck="false" placeholder="Pega uno o varios enlaces de YouTube (uno por línea o separados por espacio)" aria-label="Enlaces de YouTube"></textarea>
     <select id="subsLang" aria-label="Idioma de los subtítulos" title="Idioma de los subtítulos">
       <option value="original">Subtítulos: original</option>
       <option value="es">Subtítulos: español</option>
@@ -253,7 +279,15 @@
       Generar 2 clips
     </button>
   </form>
-  <div class="hint">Solo enlaces de YouTube · el análisis y el render son locales y gratis · la IA para elegir momentos es opcional</div>
+  <div class="options">
+    <label class="switch" id="voiceOpt" title="Comentario con Gemini + voz gratis con edge-tts encima del clip">
+      <input type="checkbox" id="voiceOn"><span class="track"></span> Voz IA
+    </label>
+    <label class="switch" id="ytOpt" title="Subir cada clip a YouTube al terminar">
+      <input type="checkbox" id="autoUpload"><span class="track"></span> Subir a YouTube
+    </label>
+  </div>
+  <div class="hint">Solo enlaces de YouTube · el análisis y el render son locales y gratis · la IA para elegir momentos y la voz son opcionales</div>
 
   <section class="status" id="status">
     <div class="step-row" id="steps">
@@ -272,13 +306,7 @@
   <div class="err" id="errorBox"></div>
 
   <section class="results" id="results">
-    <div class="src">
-      <div>
-        <h2 id="srcTitle">Video</h2>
-        <div class="meta" id="srcMeta"></div>
-      </div>
-    </div>
-    <div class="grid" id="clipGrid"></div>
+    <div id="resultsList"></div>
   </section>
 
   <section class="history" id="history">
@@ -288,18 +316,20 @@
 
   <div class="foot">
     Whisper local + FFmpeg · Gratis y sin cuentas obligatorias<br>
-    Opcional: define <code>GEMINI_API_KEY</code> (capa gratis: transcripción rápida y elección de momentos) o <code>LLM_BASE_URL</code> (Ollama, LM Studio…)
+    Opcional: define <code>GEMINI_API_KEY</code> (capa gratis: transcripción rápida, elección de momentos, voz) o <code>LLM_BASE_URL</code> (Ollama, LM Studio…)<br>
+    Para subir a YouTube: crea un cliente OAuth de escritorio en Google Cloud y define <code>YOUTUBE_CLIENT_ID</code> y <code>YOUTUBE_CLIENT_SECRET</code>
   </div>
 </div>
 <div class="toast" id="toast"></div>
 
 <script>
 const $ = (s, el=document) => el.querySelector(s);
-const state = { jobId: null, timer: null, tick: null, startedAt: 0, job: null };
+const state = { jobs: [], timer: null, tick: null, startedAt: 0, health: null };
+const rendered = new Set();
 
 function esc(s){ return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 function fmt(s){ s = Math.max(0, Math.round(Number(s)||0)); const m = Math.floor(s/60); return `${m}:${String(s%60).padStart(2,'0')}`; }
-function toast(msg){ const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(t._t); t._t = setTimeout(()=>t.classList.remove('show'), 2600); }
+function toast(msg){ const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(t._t); t._t = setTimeout(()=>t.classList.remove('show'), 3200); }
 
 async function api(path, opts){
   const res = await fetch(path, opts);
@@ -309,19 +339,78 @@ async function api(path, opts){
   return data;
 }
 
-async function loadHealth(){
-  try {
-    const h = await api('/api/health');
-    const names = { local: 'Motor local (gratis)', gemini: 'IA: Gemini (gratis)', llm: 'IA: LLM local' };
-    let label = names[h.engine] || 'Motor local';
-    if (h.transcriber === 'gemini' && h.engine !== 'gemini') label = 'Transcripción: Gemini (gratis)';
-    const subsSel = $('#subsLang');
-    if (subsSel && h.subtitle_lang && [...subsSel.options].some(o => o.value === h.subtitle_lang)) subsSel.value = h.subtitle_lang;
-    $('#engineText').textContent = label;
-    if (!h.ffmpeg) { $('#engineText').textContent = 'Falta FFmpeg'; $('.dot').style.background = '#ff4d7d'; $('.dot').style.boxShadow = '0 0 10px #ff4d7d'; }
-  } catch(e){}
+function parseUrls(text){
+  return String(text || '').split(/[\s,]+/).map(s => s.trim()).filter(Boolean);
 }
 
+/* ---------- salud, voz y YouTube ---------- */
+function applyHealth(h){
+  state.health = h;
+  const names = { local: 'Motor local (gratis)', gemini: 'IA: Gemini (gratis)', llm: 'IA: LLM local' };
+  let label = names[h.engine] || 'Motor local';
+  if (h.transcriber === 'gemini' && h.engine !== 'gemini') label = 'Transcripción: Gemini (gratis)';
+  const subsSel = $('#subsLang');
+  if (subsSel && h.subtitle_lang && [...subsSel.options].some(o => o.value === h.subtitle_lang)) subsSel.value = h.subtitle_lang;
+  $('#engineText').textContent = label;
+  if (!h.ffmpeg) { $('#engineText').textContent = 'Falta FFmpeg'; $('.dot').style.background = '#ff4d7d'; $('.dot').style.boxShadow = '0 0 10px #ff4d7d'; }
+
+  const voiceCb = $('#voiceOn');
+  if (voiceCb && !h.voiceover) {
+    voiceCb.disabled = true; voiceCb.checked = false;
+    $('#voiceOpt').classList.add('disabled');
+    $('#voiceOpt').title = 'Falta instalar edge-tts (pip install edge-tts)';
+  }
+  if (voiceCb && h.voiceover && h.engine !== 'gemini') {
+    $('#voiceOpt').title = 'La voz necesita GEMINI_API_KEY para escribir el comentario';
+  }
+
+  const yt = h.youtube || {};
+  const chip = $('#ytChip');
+  const autoCb = $('#autoUpload');
+  const opt = $('#ytOpt');
+  chip.innerHTML = '';
+  if (yt.configured && yt.connected) {
+    chip.innerHTML = '<span class="dot"></span> YouTube conectado';
+    chip.style.display = 'inline-flex';
+    if (autoCb) autoCb.disabled = false;
+    opt.classList.remove('disabled');
+    opt.title = `Subir cada clip a YouTube al terminar (privacidad: ${h.youtube_privacy || 'private'})`;
+  } else if (yt.configured) {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'btn btn-ghost'; b.textContent = 'Conectar YouTube';
+    b.addEventListener('click', connectYouTube);
+    chip.appendChild(b);
+    chip.style.display = 'inline-flex';
+    if (autoCb) { autoCb.disabled = true; autoCb.checked = false; }
+    opt.classList.add('disabled');
+    opt.title = 'Primero pulsa «Conectar YouTube»';
+  } else {
+    chip.style.display = 'none';
+    if (autoCb) { autoCb.disabled = true; autoCb.checked = false; }
+    opt.classList.add('disabled');
+    opt.title = 'Falta configurar YOUTUBE_CLIENT_ID y YOUTUBE_CLIENT_SECRET en .env';
+  }
+}
+
+async function loadHealth(){
+  try { applyHealth(await api('/api/health')); } catch(e){}
+}
+
+async function connectYouTube(){
+  try {
+    const { url } = await api('/api/youtube/auth');
+    window.open(url, '_blank', 'noopener');
+    toast('Autoriza el acceso en la pestaña nueva y vuelve aquí');
+    let tries = 0;
+    const t = setInterval(async () => {
+      tries++;
+      await loadHealth();
+      if ((state.health && state.health.youtube && state.health.youtube.connected) || tries > 20) clearInterval(t);
+    }, 3500);
+  } catch(e){ toast('Error: ' + e.message); }
+}
+
+/* ---------- estado y cola ---------- */
 function setSteps(status, progress){
   const order = ['downloading','transcribing','analyzing','rendering'];
   const cur = order.indexOf(status);
@@ -346,16 +435,29 @@ function startElapsed(){
   }, 1000);
 }
 
-function showStatus(job){
-  $('#status').classList.add('show');
-  $('#errorBox').classList.remove('show');
-  $('#stageText').textContent = job.stage || 'Procesando';
-  $('#msgText').textContent = job.message || '';
-  setSteps(job.status, job.progress);
-  if (job.status === 'done') {
-    clearInterval(state.tick);
-    $('#elapsed').textContent = 'Listo';
+function updateQueueUI(){
+  const jobs = state.jobs || [];
+  const total = jobs.length;
+  const activeIdx = jobs.findIndex(j => !['done','error'].includes(j.status));
+  const active = activeIdx >= 0 ? jobs[activeIdx] : null;
+  const sum = jobs.reduce((s,j)=> s + (['done','error'].includes(j.status) ? 100 : (j.progress||0)), 0);
+  const overall = total ? Math.round(sum / total) : 0;
+  let stage = 'Listo', msg = '';
+  if (active) {
+    stage = total > 1 ? `Video ${activeIdx+1}/${total} · ${active.stage || 'Procesando'}` : (active.stage || 'Procesando');
+    msg = active.message || '';
+  } else if (total) {
+    const ok = jobs.filter(j=>j.status==='done').length;
+    msg = total > 1 ? `${ok} de ${total} videos con clips.` : (jobs[0].message || '');
+    if (jobs.length === 1 && jobs[0].status === 'error') stage = 'Error';
   }
+  $('#stageText').textContent = stage;
+  $('#msgText').textContent = msg;
+  let st = active ? active.status : 'done';
+  if (!active && jobs.length && !jobs.some(j => j.status === 'done')) st = 'error';
+  setSteps(st, overall);
+  if (!active && total) { clearInterval(state.tick); $('#elapsed').textContent = 'Listo'; }
+  return active;
 }
 
 function showError(msg){
@@ -368,44 +470,51 @@ function showError(msg){
   clearTimeout(state.timer);
 }
 
-async function poll(jobId){
-  try {
-    const job = await api(`/api/jobs/${jobId}`);
-    state.job = job;
-    showStatus(job);
-    if (job.status === 'done') {
-      renderJob(job);
-      loadHistory();
-      $('#submitBtn').disabled = false;
-      return;
-    }
-    if (job.status === 'error') {
-      showError(job.error || job.message || 'Error al procesar el video.');
-      loadHistory();
-      return;
-    }
-    state.timer = setTimeout(()=>poll(jobId), 1400);
-  } catch(e){
-    showError(e.message);
-  }
+function showErrors(lines){
+  const box = $('#errorBox');
+  box.textContent = lines.join('\n');
+  box.classList.add('show');
 }
 
-function renderJob(job){
-  state.job = job;
+/* ---------- resultados ---------- */
+function clearResults(){
+  $('#resultsList').innerHTML = '';
+  rendered.clear();
+  $('#results').classList.remove('show');
+}
+
+function ytLink(url){
+  return `<a class="link-btn yt" href="${esc(url)}" target="_blank" rel="noopener">▶ Ver en YouTube</a>`;
+}
+
+function appendJobResult(job){
+  if (rendered.has(job.id)) return;
+  rendered.add(job.id);
   const results = $('#results');
   results.classList.add('show');
-  $('#srcTitle').textContent = job.title || 'Video';
+  const wrap = document.createElement('section');
+  wrap.className = 'job-group';
   const bits = [];
   if (job.duration) bits.push(`Duración ${fmt(job.duration)}`);
   if (job.language) bits.push(`Idioma ${esc(job.language)}`);
   bits.push(`Motor: <span>${job.engine === 'local' ? 'análisis local' : esc(job.engine)}</span>`);
   if (job.webpage_url) bits.push(`<a href="${esc(job.webpage_url)}" target="_blank" rel="noopener" style="color:var(--muted)">Abrir en YouTube ↗</a>`);
-  $('#srcMeta').innerHTML = bits.join(' · ');
-
-  const grid = $('#clipGrid');
-  grid.innerHTML = '';
+  wrap.innerHTML = `
+    <div class="src">
+      <div>
+        <h2>${esc(job.title || 'Video')}</h2>
+        <div class="meta">${bits.join(' · ')}</div>
+      </div>
+    </div>
+    <div class="grid"></div>`;
+  const grid = $('.grid', wrap);
   (job.clips || []).forEach(clip => grid.appendChild(clipCard(job, clip)));
+  $('#resultsList').appendChild(wrap);
   results.scrollIntoView({behavior:'smooth', block:'start'});
+}
+
+function ytReady(){
+  return !!(state.health && state.health.youtube && state.health.youtube.connected);
 }
 
 function clipCard(job, clip){
@@ -413,6 +522,8 @@ function clipCard(job, clip){
   card.className = 'clip';
   card.dataset.index = clip.index;
   const layoutName = { crop: 'recorte con encuadre', fit: 'vertical directo', blur: 'fondo desenfocado' }[clip.layout] || clip.layout;
+  const vo = clip.voiceover && clip.voiceover.text ? clip.voiceover : null;
+  const voLang = vo ? ({ es: 'español', en: 'inglés' }[vo.lang] || vo.lang) : '';
   card.innerHTML = `
     <div class="clip-video">
       <video src="${esc(clip.video_url)}" controls playsinline preload="metadata"></video>
@@ -423,19 +534,27 @@ function clipCard(job, clip){
         <span class="kv">Clip ${clip.index} · ${fmt(clip.start)} → ${fmt(clip.end)} (${Math.round(clip.duration||0)}s)</span>
         <span class="kv">· ${esc(layoutName)}</span>
         ${clip.subtitle_lang && clip.subtitle_lang !== 'original' ? `<span class="kv">· subtítulos: ${clip.subtitle_lang === 'es' ? 'español' : 'inglés'}</span>` : ''}
+        ${vo ? `<span class="kv">· voz IA: ${esc(voLang)}</span>` : ''}
       </div>
       <h3>${esc(clip.title || 'Momento destacado')}</h3>
       ${clip.reason ? `<p class="reason">${esc(clip.reason)}</p>` : ''}
       <div class="field">
-        <label for="hook-${clip.index}">Gancho (texto de arriba)</label>
+        <label for="hook-${job.id}-${clip.index}">Gancho (texto de arriba)</label>
         <div class="hook-row">
-          <input id="hook-${clip.index}" maxlength="90" value="${esc(clip.hook || '')}" placeholder="MIRA ESTO">
+          <input id="hook-${job.id}-${clip.index}" maxlength="90" value="${esc(clip.hook || '')}" placeholder="MIRA ESTO">
           <button class="btn btn-ghost" data-action="rerender">Aplicar</button>
         </div>
       </div>
+      ${vo ? `
+      <div class="voice">
+        <label>🎙 Voz IA${vo.duration ? ` · ${Math.round(vo.duration)}s` : ''}</label>
+        <p>${esc(vo.text)}</p>
+      </div>` : ''}
       <div class="clip-actions">
         <a class="link-btn" href="${esc(clip.video_url)}" download="clip_${clip.index}_${esc(job.id)}.mp4">⬇ Descargar MP4</a>
         <button class="btn btn-ghost" data-action="copy-title">Copiar título</button>
+        ${ytReady() ? `<button class="btn btn-ghost" data-action="upload">⬆ Subir a YouTube</button>` : ''}
+        <span class="yt-slot">${clip.youtube_url ? ytLink(clip.youtube_url) : ''}</span>
         <span class="rendering"><span>⏳</span> Regenerando…</span>
       </div>
     </div>`;
@@ -468,48 +587,106 @@ function clipCard(job, clip){
     try { await navigator.clipboard.writeText(clip.title || ''); toast('Título copiado'); }
     catch(e){ toast('No se pudo copiar el título'); }
   });
+
+  const upBtn = $('[data-action="upload"]', card);
+  if (upBtn) {
+    if (clip.youtube_url) { upBtn.textContent = '✓ En YouTube'; upBtn.disabled = true; }
+    upBtn.addEventListener('click', async () => {
+      upBtn.disabled = true; upBtn.textContent = 'Subiendo…';
+      try {
+        const updated = await api(`/api/jobs/${job.id}/clips/${clip.index}/upload`, {
+          method:'POST', headers:{'Content-Type':'application/json'}, body: '{}'
+        });
+        Object.assign(clip, updated);
+        upBtn.textContent = '✓ En YouTube';
+        $('.yt-slot', card).innerHTML = ytLink(updated.youtube_url);
+        toast(`Clip ${clip.index} subido a YouTube`);
+      } catch(e){
+        toast('Error: ' + e.message);
+        upBtn.disabled = false; upBtn.textContent = '⬆ Subir a YouTube';
+      }
+    });
+  }
   return card;
+}
+
+/* ---------- envío y seguimiento ---------- */
+async function pollAll(){
+  try {
+    const updated = await Promise.all(state.jobs.map(async j => {
+      try { return await api(`/api/jobs/${j.id}`); } catch(e){ return j; }
+    }));
+    state.jobs = updated;
+    const active = updateQueueUI();
+    updated.forEach(j => { if (j.status === 'done') appendJobResult(j); });
+    if (!active) {
+      clearInterval(state.tick);
+      const failed = updated.filter(j => j.status === 'error');
+      if (failed.length) {
+        showErrors(failed.map(j => (updated.length > 1 ? `${j.url || j.id}: ` : '') + (j.error || j.message || 'Error al procesar el video.')));
+      }
+      $('#submitBtn').disabled = false;
+      loadHistory();
+      return;
+    }
+    state.timer = setTimeout(pollAll, 1500);
+  } catch(e){
+    showError(e.message);
+  }
 }
 
 async function submitForm(ev){
   ev.preventDefault();
-  const input = $('#url');
-  const url = input.value.trim();
-  if (!url) { input.focus(); return; }
+  const urls = parseUrls($('#url').value);
+  if (!urls.length) { $('#url').focus(); return; }
   clearTimeout(state.timer); clearInterval(state.tick);
-  const btn = $('#submitBtn');
-  btn.disabled = true;
-  $('#results').classList.remove('show');
+  state.jobs = [];
+  clearResults();
   $('#errorBox').classList.remove('show');
+  const btn = $('#submitBtn'); btn.disabled = true;
   $('#status').classList.add('show');
   $('#stageText').textContent = 'Iniciando';
-  $('#msgText').textContent = 'Creando trabajo…';
+  $('#msgText').textContent = urls.length > 1 ? `Creando ${urls.length} trabajos en cola…` : 'Creando trabajo…';
   $('#barFill').style.width = '2%';
   startElapsed();
   document.querySelectorAll('#steps .step').forEach(el => el.classList.remove('done','active'));
   try {
-    const subtitle_lang = ($('#subsLang') || {}).value || 'original';
-    const job = await api('/api/jobs', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({url, subtitle_lang}) });
-    state.jobId = job.id;
-    showStatus(job);
-    poll(job.id);
+    const payload = {
+      urls,
+      subtitle_lang: ($('#subsLang') || {}).value || 'original',
+      voiceover: !!($('#voiceOn') && $('#voiceOn').checked),
+      auto_upload: !!($('#autoUpload') && $('#autoUpload').checked),
+    };
+    const res = await api('/api/jobs/batch', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload) });
+    state.jobs = res.jobs || [];
+    if (!state.jobs.length) throw new Error('No se creó ningún trabajo.');
+    updateQueueUI();
+    pollAll();
   } catch(e){
     showError(e.message);
-    btn.disabled = false;
   }
 }
 
 async function openJob(id){
   clearTimeout(state.timer); clearInterval(state.tick);
-  $('#results').classList.remove('show');
   $('#errorBox').classList.remove('show');
-  $('#status').classList.add('show');
+  clearResults();
+  state.jobs = [];
   try {
     const job = await api(`/api/jobs/${id}`);
-    state.jobId = id;
-    if (job.status === 'done') { showStatus(job); renderJob(job); }
-    else if (job.status === 'error') { showError(job.error || 'Error'); }
-    else { startElapsed(); showStatus(job); poll(id); }
+    state.jobs = [job];
+    $('#status').classList.add('show');
+    if (job.status === 'done') {
+      updateQueueUI();
+      appendJobResult(job);
+    } else if (job.status === 'error') {
+      updateQueueUI();
+      showErrors([job.error || job.message || 'Error']);
+    } else {
+      startElapsed();
+      updateQueueUI();
+      pollAll();
+    }
   } catch(e){ showError(e.message); }
 }
 

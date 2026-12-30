@@ -62,6 +62,25 @@ LLM_BASE_URL = os.environ.get("LLM_BASE_URL", "").strip().rstrip("/")
 LLM_MODEL = os.environ.get("LLM_MODEL", "").strip()
 LLM_API_KEY = os.environ.get("LLM_API_KEY", "").strip()
 
+# Voz con IA encima del clip (comentario con Gemini + narración con edge-tts, gratis)
+VOICEOVER = os.environ.get("VOICEOVER", "0") == "1"
+VOICE_ES = os.environ.get("VOICE_ES", "es-ES-AlvaroNeural").strip()
+VOICE_EN = os.environ.get("VOICE_EN", "en-US-GuyNeural").strip()
+# Velocidad de la voz en % (por ejemplo +8 o -5)
+VOICE_RATE = os.environ.get("VOICE_RATE", "+8").strip()
+# Volumen del audio original cuando hay voz encima (0..1)
+VOICE_DUCK = max(0.0, min(1.0, float(os.environ.get("VOICE_DUCK", "0.30"))))
+
+# Subida a YouTube (opcional). Cliente OAuth de escritorio de Google Cloud con YouTube Data API v3.
+YOUTUBE_CLIENT_ID = os.environ.get("YOUTUBE_CLIENT_ID", "").strip()
+YOUTUBE_CLIENT_SECRET = os.environ.get("YOUTUBE_CLIENT_SECRET", "").strip()
+YOUTUBE_REDIRECT_URI = os.environ.get("YOUTUBE_REDIRECT_URI", "http://127.0.0.1:8000/api/youtube/callback").strip()
+# private | unlisted | public
+YOUTUBE_PRIVACY = os.environ.get("YOUTUBE_PRIVACY", "private").strip().lower()
+YOUTUBE_CATEGORY_ID = os.environ.get("YOUTUBE_CATEGORY_ID", "22").strip()
+YOUTUBE_AUTO_UPLOAD = os.environ.get("YOUTUBE_AUTO_UPLOAD", "0") == "1"
+YOUTUBE_TOKEN_FILE = DATA_DIR / "youtube_token.json"
+
 # YouTube: formato máximo de descarga
 YT_MAX_HEIGHT = int(os.environ.get("YT_MAX_HEIGHT", "1080"))
 # Franja inferior del video fuente que se descarta al encuadrar (0..0.45). Sirve para ocultar
