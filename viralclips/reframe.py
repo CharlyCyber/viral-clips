@@ -121,9 +121,8 @@ def plan_layout(video: str | Path, t0: float, t1: float, info: dict, log=print) 
         plan.update({"crop_w": sw, "crop_h": sh, "crop_x": 0, "crop_y": 0})
         return plan
 
-    # Más ancho que 9:16: se decide entre recorte sobre la cara o fondo desenfocado.
-    # Un recorte 9:16 de un video horizontal es una franja muy estrecha (23-31% del ancho):
-    # solo se usa si hay una cara grande y clara; si no, se muestra todo el cuadro.
+    # Más ancho que 9:16: el video llena el marco 9:16 con un recorte que cubre todo el alto.
+    # El recorte se centra en la cara si es fiable; si no, se centra en el cuadro.
     crop_h = usable_h
     crop_w = _even(crop_h * target_ar)
     crop_w = min(crop_w, _even(sw))
@@ -147,19 +146,9 @@ def plan_layout(video: str | Path, t0: float, t1: float, info: dict, log=print) 
         and crop_w >= face_px * 1.5
         and spread <= 0.15
     )
-    if crop_w >= sw * 0.94 or not reliable_face:
-        # Sin cara fiable (pantalla, juego, plano abierto): cuadro completo sobre fondo difuminado
-        plan["layout"] = "blur"
-        plan.update({"crop_w": sw, "crop_h": usable_h, "crop_x": 0, "crop_y": 0})
-        log(
-            f"Encuadre: blur {sw}x{usable_h} "
-            f"(cara: {'sí' if plan['face_found'] else 'no'}, centro={plan['face_center']})"
-        )
-        return plan
-
     plan.update({"crop_w": crop_w, "crop_h": crop_h, "crop_y": max(0, _even((usable_h - crop_h) / 2))})
-    if abs(cx_frac - 0.5) < 0.035:
-        # Cara centrada: recorte al centro
+    if not reliable_face or abs(cx_frac - 0.5) < 0.035:
+        # Sin cara fiable o cara centrada: recorte al centro
         x = (sw - crop_w) / 2.0
     else:
         x = cx_frac * sw - crop_w / 2.0
@@ -169,8 +158,10 @@ def plan_layout(video: str | Path, t0: float, t1: float, info: dict, log=print) 
         x = max(min_x, min(max_x, x))
     x = max(0.0, min(sw - crop_w, x))
     plan["crop_x"] = int(round(x / 2.0) * 2)
+    plan["layout"] = "crop"
     log(
         f"Encuadre: {plan['layout']} {crop_w}x{crop_h} x={plan['crop_x']} "
-        f"(cara: sí, centro={plan['face_center']})"
+        f"(cara: {'fiable' if reliable_face else ('no' if not plan['face_found'] else 'descartada')}, "
+        f"centro={plan['face_center']})"
     )
     return plan
