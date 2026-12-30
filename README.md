@@ -128,6 +128,8 @@ Nota: solo sube contenido propio o con derechos. YouTube puede rechazar o desmon
 | `WHISPER_COMPUTE` | `int8` | `int8`, `float16`, `float32` |
 | `CLIPS_PER_VIDEO` | `2` | Cuántos clips generar por video |
 | `YT_MAX_HEIGHT` | `1080` | Altura máxima de descarga |
+| `YT_COOKIES_FROM_BROWSER` | vacío | Navegador con sesión en YouTube (`chrome`, `edge`, `firefox`, `brave`) para cuando YouTube pide «inicia sesión para confirmar que no eres un bot» |
+| `YT_COOKIES_FILE` | vacío | Ruta a un `cookies.txt` propio (alternativa a lo anterior) |
 | `KEEP_SOURCE` | `0` | `1` conserva el video descargado |
 | `SOURCE_BOTTOM_CROP` | `0.27` | Franja inferior del video fuente que se descarta (oculta subtítulos propios del video; `0` la conserva) |
 | `VOICEOVER` | `0` | `1` activa la voz con IA por defecto |

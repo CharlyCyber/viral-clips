@@ -83,6 +83,10 @@ YOUTUBE_TOKEN_FILE = DATA_DIR / "youtube_token.json"
 
 # YouTube: formato máximo de descarga
 YT_MAX_HEIGHT = int(os.environ.get("YT_MAX_HEIGHT", "1080"))
+# Cookies de YouTube (opcional): navegador con sesión abierta ('chrome', 'edge', 'firefox', 'brave')
+# o archivo cookies.txt. Sirven cuando YouTube pide «inicia sesión para confirmar que no eres un bot».
+YT_COOKIES_FROM_BROWSER = os.environ.get("YT_COOKIES_FROM_BROWSER", "").strip()
+YT_COOKIES_FILE = os.environ.get("YT_COOKIES_FILE", "").strip()
 # Franja inferior del video fuente que se descarta al encuadrar (0..0.45). Sirve para ocultar
 # los subtítulos o avisos que el video original ya trae abajo (por ejemplo, los de un juego).
 SOURCE_BOTTOM_CROP = max(0.0, min(0.45, float(os.environ.get("SOURCE_BOTTOM_CROP", "0.27"))))

@@ -197,7 +197,9 @@ def run_job(job_id: str) -> None:
             stage="Descargando audio",
             message="Descargando solo el audio de YouTube...",
         )
-        audio, info = download.download_audio(url, jd, log=log)
+        audio, info = download.download_audio(
+            url, jd, log=log, progress=_download_progress(job_id, 3, 4)
+        )
         duration = float(info.get("duration") or 0.0)
         _update(
             job_id,
@@ -270,7 +272,13 @@ def run_job(job_id: str) -> None:
             # Palabras con tiempos solo para este trozo (si la transcripción no las trae)
             transcript = transcribe.add_window_words(transcript, wav, m_start, m_end, log=log)
             section = download.download_section(
-                url, m_start, m_end, jd / f"section_{idx}.mp4", audio_src=audio, log=log
+                url,
+                m_start,
+                m_end,
+                jd / f"section_{idx}.mp4",
+                audio_src=audio,
+                log=log,
+                progress=_download_progress(job_id, base_pct, 6),
             )
             sinfo = probe.probe_video(section)
             seg_dur = max(0.5, m_end - m_start)
@@ -426,6 +434,24 @@ def run_job(job_id: str) -> None:
         log("ERROR: " + str(exc))
         log(traceback.format_exc())
         _update(job_id, status="error", stage="Error", progress=100, error=str(exc), message=str(exc))
+
+
+def _download_progress(job_id: str, base: int, span: int):
+    """Callback de avance para yt-dlp: actualiza el mensaje y la barra como máximo una vez por segundo."""
+    last = {"t": 0.0}
+
+    def cb(pct: float, text: str) -> None:
+        now = time.time()
+        if now - last["t"] < 1.0:
+            return
+        last["t"] = now
+        clamped = max(0.0, min(100.0, float(pct)))
+        try:
+            _update(job_id, progress=base + int(span * clamped / 100), message=text[:300])
+        except Exception:
+            pass
+
+    return cb
 
 
 def _load_url(job_id: str) -> str:
