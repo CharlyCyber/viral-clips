@@ -42,6 +42,7 @@ class BatchRequest(BaseModel):
 class RerenderRequest(BaseModel):
     hook: str | None = None
     title: str | None = None
+    layout: str | None = None
 
 
 class UploadRequest(BaseModel):
@@ -173,7 +174,7 @@ def rerender(job_id: str, index: int, req: RerenderRequest):
     if job.get("status") != "done":
         raise HTTPException(status_code=409, detail="El trabajo todavía no ha terminado.")
     try:
-        clip = pipeline.rerender_clip(job_id, index, hook=req.hook, title=req.title)
+        clip = pipeline.rerender_clip(job_id, index, hook=req.hook, title=req.title, layout=req.layout)
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except Exception as exc:  # noqa: BLE001

@@ -458,6 +458,7 @@ def run_job(job_id: str) -> None:
                 "source": m.get("source", "local"),
                 "signals": m.get("signals", {}),
                 "layout": plan["layout"],
+                "layout_mode": "auto",
                 "face_found": plan["face_found"],
                 "face_center": plan["face_center"],
                 "plan": plan,
@@ -557,7 +558,9 @@ def _load_url(job_id: str) -> str:
     return job.get("url", "")
 
 
-def rerender_clip(job_id: str, index: int, hook: str | None = None, title: str | None = None) -> dict:
+def rerender_clip(
+    job_id: str, index: int, hook: str | None = None, title: str | None = None, layout: str | None = None
+) -> dict:
     """Regenera un clip ya renderizado con un gancho (y opcionalmente título) nuevo."""
     with _job_lock(job_id):
         job = load_job(job_id)
@@ -601,11 +604,13 @@ def rerender_clip(job_id: str, index: int, hook: str | None = None, title: str |
         voice_path = (jd / voice_file) if voice_file and (jd / voice_file).exists() else None
         offset = float(clip.get("section_offset", 0.0))
         # Recalcular el encuadre con la versión actual (permite arreglar clips antiguos al regenerar)
+        mode = layout if layout in ("auto", "crop", "blur") else clip.get("layout_mode", "auto")
         sinfo = probe.probe_video(section)
         dur = float(clip["duration"])
-        plan = reframe.plan_layout(section, offset, offset + dur, sinfo, log=log)
+        plan = reframe.plan_layout(section, offset, offset + dur, sinfo, log=log, layout_mode=mode)
         clip["plan"] = plan
         clip["layout"] = plan["layout"]
+        clip["layout_mode"] = mode
         clip["face_found"] = plan.get("face_found", False)
         clip["face_center"] = plan.get("face_center")
         render.render_clip(

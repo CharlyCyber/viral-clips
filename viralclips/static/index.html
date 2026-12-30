@@ -193,6 +193,13 @@
     box-shadow:inset 0 2px 5px rgba(20,35,70,.22), inset 0 -1px 0 rgba(255,255,255,.8), 0 6px 16px rgba(0,0,0,.3);
   }
   .hook-row input:focus{box-shadow:inset 0 2px 5px rgba(20,35,70,.22), 0 0 0 2px rgba(69,230,255,.65), 0 0 18px rgba(69,230,255,.35)}
+  .layout-select{
+    font-family:inherit; font-size:13px; font-weight:700; color:var(--ink); width:100%;
+    padding:11px 14px; border-radius:14px; border:0; outline:0; cursor:pointer;
+    background:linear-gradient(180deg, var(--light-1), var(--light-2));
+    box-shadow:inset 0 2px 5px rgba(20,35,70,.22), inset 0 -1px 0 rgba(255,255,255,.8), 0 6px 16px rgba(0,0,0,.3);
+  }
+  .layout-select option{background:#141b26; color:var(--text)}
   .voice{background:rgba(69,230,255,.06); border:1px solid rgba(69,230,255,.22); border-radius:16px; padding:12px 15px}
   .voice label{display:flex; align-items:center; gap:7px; font-size:10.5px; font-weight:700; letter-spacing:.12em; text-transform:uppercase; color:var(--cyan); margin-bottom:6px}
   .voice p{margin:0; font-size:13px; line-height:1.55; color:var(--text)}
@@ -553,7 +560,8 @@ function clipCard(job, clip){
   const card = document.createElement('article');
   card.className = 'clip';
   card.dataset.index = clip.index;
-  const layoutName = { crop: 'recorte con encuadre', fit: 'vertical directo', blur: 'fondo desenfocado' }[clip.layout] || clip.layout;
+  const layoutNames = { crop: 'recorte con encuadre', fit: 'vertical directo', blur: 'fondo desenfocado', mixed: 'encuadre mixto' };
+  const layoutName = layoutNames[clip.layout] || clip.layout;
   const vo = clip.voiceover && clip.voiceover.text ? clip.voiceover : null;
   const voLang = vo ? ({ es: 'español', en: 'inglés' }[vo.lang] || vo.lang) : '';
   card.innerHTML = `
@@ -564,7 +572,7 @@ function clipCard(job, clip){
       <div class="clip-top">
         <span class="badge">⚡ ${Math.round(clip.score||0)}/100 potencial</span>
         <span class="kv">Clip ${clip.index} · ${fmt(clip.start)} → ${fmt(clip.end)} (${Math.round(clip.duration||0)}s)</span>
-        <span class="kv">· ${esc(layoutName)}</span>
+        <span class="kv kv-layout">· ${esc(layoutName)}</span>
         ${clip.subtitle_lang && clip.subtitle_lang !== 'original' ? `<span class="kv">· subtítulos: ${clip.subtitle_lang === 'es' ? 'español' : 'inglés'}</span>` : ''}
         ${vo ? `<span class="kv">· voz IA: ${esc(voLang)}</span>` : ''}
       </div>
@@ -576,6 +584,14 @@ function clipCard(job, clip){
           <input id="hook-${job.id}-${clip.index}" maxlength="90" value="${esc(clip.hook || '')}" placeholder="MIRA ESTO">
           <button class="btn btn-ghost" data-action="rerender">Aplicar</button>
         </div>
+      </div>
+      <div class="field">
+        <label for="layout-${job.id}-${clip.index}">Encuadre</label>
+        <select id="layout-${job.id}-${clip.index}" class="layout-select">
+          <option value="auto">Automático (cara o pantalla)</option>
+          <option value="crop">Llenar 9:16</option>
+          <option value="blur">Fondo desenfocado</option>
+        </select>
       </div>
       ${vo ? `
       <div class="voice">
@@ -593,27 +609,34 @@ function clipCard(job, clip){
 
   const video = $('video', card);
   const input = $('input', card);
+  const layoutSel = $('.layout-select', card);
+  layoutSel.value = clip.layout_mode || 'auto';
   const btn = $('[data-action="rerender"]', card);
   const rendering = $('.rendering', card);
 
-  btn.addEventListener('click', async () => {
+  async function rerender(){
     const hook = input.value.trim();
     if (!hook) { toast('Escribe un gancho primero'); input.focus(); return; }
-    btn.disabled = true; rendering.classList.add('show');
+    btn.disabled = true; layoutSel.disabled = true; rendering.classList.add('show');
     try {
       const updated = await api(`/api/jobs/${job.id}/clips/${clip.index}/rerender`, {
-        method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({hook})
+        method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({hook, layout: layoutSel.value})
       });
       Object.assign(clip, updated);
       input.value = updated.hook || hook;
+      layoutSel.value = updated.layout_mode || layoutSel.value;
       const newUrl = updated.video_url + `&t=${Date.now()}`;
       video.src = newUrl;
       $('.link-btn', card).href = newUrl;
       video.load();
-      toast(`Clip ${clip.index} regenerado con el nuevo gancho`);
+      const lay = $('.kv-layout', card);
+      if (lay) lay.textContent = '· ' + (layoutNames[updated.layout] || updated.layout);
+      toast(`Clip ${clip.index} regenerado`);
     } catch(e){ toast('Error: ' + e.message); }
-    finally { btn.disabled = false; rendering.classList.remove('show'); }
-  });
+    finally { btn.disabled = false; layoutSel.disabled = false; rendering.classList.remove('show'); }
+  }
+  btn.addEventListener('click', rerender);
+  layoutSel.addEventListener('change', rerender);
 
   $('[data-action="copy-title"]', card).addEventListener('click', async () => {
     try { await navigator.clipboard.writeText(clip.title || ''); toast('Título copiado'); }

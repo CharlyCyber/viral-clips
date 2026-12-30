@@ -1,8 +1,9 @@
-"""Encuadre 9:16: recorte centrado en la cara o fondo desenfocado si el video ya es estrecho."""
+"""Encuadre 9:16: recorte que llena el marco centrado en la cara, fondo desenfocado o mezcla por escenas."""
 
 from __future__ import annotations
 
 import statistics
+import time
 from pathlib import Path
 
 from . import config
@@ -19,20 +20,25 @@ def _even(n: float) -> int:
     return max(2, v)
 
 
-def _detect_face_centers(video: str | Path, t0: float, t1: float) -> list[tuple[float, float]]:
+def _detect_face_centers(video: str | Path, t0: float, t1: float, budget: float = 5.0) -> list[tuple[float, float]]:
     """Devuelve (cx/ancho, ancho de cara/ancho) de las caras detectadas en el rango."""
+    return [(c, w) for _, c, w in _detect_faces_timed(video, t0, t1, budget)]
+
+
+def _detect_faces_timed(
+    video: str | Path, t0: float, t1: float, budget: float = 6.0
+) -> list[tuple[float, float, float]]:
+    """Devuelve (tiempo absoluto, cx/ancho, ancho de cara/ancho) de las caras detectadas en el rango."""
     import cv2
 
-    import time
-
-    centers: list[tuple[float, float]] = []
+    centers: list[tuple[float, float, float]] = []
     cap = cv2.VideoCapture(str(video))
     if not cap.isOpened():
         return centers
-    budget_end = time.time() + 5.0  # la detección nunca debe alargar el trabajo más de ~5 s
+    budget_end = time.time() + budget  # la detección nunca debe alargar el trabajo demasiado
     try:
         duration = max(0.1, t1 - t0)
-        step = max(0.6, duration / 10.0)  # máximo ~10 muestras
+        step = max(0.35, duration / 20.0)  # máximo ~20 muestras
         cascades = []
         classifier = getattr(cv2, "CascadeClassifier", None)
         if classifier is None:
@@ -52,14 +58,14 @@ def _detect_face_centers(video: str | Path, t0: float, t1: float) -> list[tuple[
             cap.set(cv2.CAP_PROP_POS_MSEC, t0 * 1000.0)
         # Decodificar en orden con grab() (barato) y analizar solo algunos cuadros;
         # hacer seek (cap.set) por cada muestra era ~20 veces más lento en H.264.
-        next_t = t0 + 0.4
+        next_t = t0
         idx = 0
         while True:
             if not cap.grab():
                 break
             t = t0 + idx / fps
             idx += 1
-            if t >= t1 - 0.2:
+            if t >= t1 - 0.1:
                 break
             if t < next_t:
                 continue
@@ -83,14 +89,129 @@ def _detect_face_centers(video: str | Path, t0: float, t1: float) -> list[tuple[
                     break
             if found:
                 found.sort(reverse=True)
-                centers.append((float(found[0][1]), float(found[0][2])))
+                centers.append((float(t), float(found[0][1]), float(found[0][2])))
     finally:
         cap.release()
     return centers
 
 
-def plan_layout(video: str | Path, t0: float, t1: float, info: dict, log=print) -> dict:
-    """Calcula el layout del clip: crop (con x), fit o blur."""
+def _detect_scene_cuts(video: str | Path, t0: float, t1: float) -> list[float]:
+    """Devuelve los tiempos absolutos donde cambia la escena (corte de plano)."""
+    import cv2
+
+    cuts: list[float] = []
+    cap = cv2.VideoCapture(str(video))
+    if not cap.isOpened():
+        return cuts
+    try:
+        fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
+        base = 0.0
+        if t0 > 1.0:
+            cap.set(cv2.CAP_PROP_POS_MSEC, t0 * 1000.0)
+            base = t0
+        prev = None
+        idx = 0
+        next_t = base
+        while True:
+            if not cap.grab():
+                break
+            t = base + idx / fps
+            idx += 1
+            if t >= t1 - 0.05:
+                break
+            if t < next_t:
+                continue
+            next_t = t + 0.12
+            ok, frame = cap.retrieve()
+            if not ok:
+                continue
+            g = cv2.resize(cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY), (160, 90))
+            if prev is not None:
+                diff = float(cv2.absdiff(prev, g).mean())
+                if diff >= 40.0 and (not cuts or t - cuts[-1] >= 1.0):
+                    cuts.append(round(t, 2))
+            prev = g
+    finally:
+        cap.release()
+    return cuts
+
+
+def _reliable_face(faces: list[tuple[float, float]], sw: int, crop_w: int) -> tuple[bool, float, float]:
+    """Elige el grupo de caras mas consistente y dice si es fiable y donde centrar."""
+    if not faces:
+        return False, 0.5, 0.0
+    clusters = []
+    for c, _ in faces:
+        group = [(cc, ww) for cc, ww in faces if abs(cc - c) <= 0.12]
+        clusters.append(group)
+    best = max(clusters, key=len)
+    centers = [c for c, _ in best]
+    widths = [w for _, w in best]
+    cx = 0.65 * statistics.median(centers) + 0.35 * (sum(centers) / len(centers))
+    face_px = statistics.median(widths) * sw
+    spread = max(centers) - min(centers)
+    # Cara fiable: aparece en varias muestras seguidas, es grande, cabe en el recorte y no se mueve.
+    reliable = (
+        len(best) >= 3
+        and face_px >= sw * 0.15
+        and crop_w >= face_px * 0.95
+        and spread <= 0.12
+    )
+    return reliable, cx, face_px
+
+
+def _range_plan(
+    faces: list[tuple[float, float]],
+    sw: int,
+    usable_h: int,
+    crop_w: int,
+    mode: str,
+    log=None,
+    label: str = "",
+) -> dict:
+    reliable, cx_frac, _ = _reliable_face(faces, sw, crop_w)
+    plan = {
+        "layout": "blur",
+        "crop_w": sw,
+        "crop_h": usable_h,
+        "crop_x": 0,
+        "crop_y": 0,
+        "face_found": len(faces) > 0,
+        "face_center": round(cx_frac, 3),
+        "reliable_face": reliable,
+    }
+    if mode == "blur" or (mode == "auto" and not reliable):
+        # Pantalla, juego, plano abierto: cuadro completo sobre fondo desenfocado
+        if log:
+            log(f"Encuadre{label}: fondo desenfocado con cuadro completo (cara fiable: {'sí' if reliable else 'no'})")
+        return plan
+    # Recorte que llena el marco 9:16, centrado en la cara si es fiable y si no en el centro
+    if reliable and abs(cx_frac - 0.5) >= 0.035:
+        x = cx_frac * sw - crop_w / 2.0
+        # Limitar el desplazamiento lateral a ±25% para no perder contexto
+        center = (sw - crop_w) / 2.0
+        x = max(max(0.0, center - sw * 0.25), min(min(sw - crop_w, center + sw * 0.25), x))
+    else:
+        x = (sw - crop_w) / 2.0
+    x = max(0.0, min(sw - crop_w, x))
+    plan.update({"layout": "crop", "crop_w": crop_w, "crop_h": usable_h, "crop_x": int(round(x / 2.0) * 2), "crop_y": 0})
+    if log:
+        log(
+            f"Encuadre{label}: recorte {crop_w}x{usable_h} x={plan['crop_x']} que llena el 9:16 "
+            f"(cara fiable: {'sí' if reliable else 'no'})"
+        )
+    return plan
+
+
+def plan_layout(
+    video: str | Path, t0: float, t1: float, info: dict, log=print, layout_mode: str | None = None
+) -> dict:
+    """Calcula el encuadre del clip.
+
+    `layout_mode`: "auto" (cara fiable -> recorte que llena; si no, fondo desenfocado; por escenas),
+    "crop" (llenar 9:16 siempre) o "blur" (fondo desenfocado siempre).
+    El resultado lleva `segments` con el encuadre de cada tramo (en segundos desde el inicio del clip).
+    """
     sw, sh = int(info["width"]), int(info["height"])
     tw, th = config.TARGET_W, config.TARGET_H
     # Se descarta la franja inferior del video fuente (subtítulos/avisos propios del video)
@@ -110,6 +231,8 @@ def plan_layout(video: str | Path, t0: float, t1: float, info: dict, log=print) 
         "crop_h": sh,
         "face_found": False,
         "face_center": None,
+        "segments": [],
+        "layout_mode": None,
     }
     if abs(src_ar - target_ar) / target_ar <= 0.06:
         # Ya es prácticamente 9:16
@@ -121,47 +244,58 @@ def plan_layout(video: str | Path, t0: float, t1: float, info: dict, log=print) 
         plan.update({"crop_w": sw, "crop_h": sh, "crop_x": 0, "crop_y": 0})
         return plan
 
-    # Más ancho que 9:16: el video llena el marco 9:16 con un recorte que cubre todo el alto.
-    # El recorte se centra en la cara si es fiable; si no, se centra en el cuadro.
-    crop_h = usable_h
-    crop_w = _even(crop_h * target_ar)
-    crop_w = min(crop_w, _even(sw))
-    faces = _detect_face_centers(video, t0, t1)
-    centers = [c for c, _ in faces]
-    widths = [w for _, w in faces]
-    face_px = statistics.median(widths) * sw if widths else 0.0
-    cx_frac = 0.5
-    if centers:
-        med = statistics.median(centers)
-        mean = sum(centers) / len(centers)
-        cx_frac = 0.65 * med + 0.35 * mean
-    plan["face_found"] = len(faces) > 0
-    plan["face_center"] = round(cx_frac, 3)
-    spread = (max(centers) - min(centers)) if centers else 0.0
-    # Cara fiable: detectada en varias muestras, grande, estable y que cabe con holgura en el recorte.
-    # Las pantallas, juegos y planos abiertos suelen dar detecciones sueltas o pequeñas (falsos positivos).
-    reliable_face = (
-        len(faces) >= 5
-        and face_px >= sw * 0.10
-        and crop_w >= face_px * 1.5
-        and spread <= 0.15
-    )
-    plan.update({"crop_w": crop_w, "crop_h": crop_h, "crop_y": max(0, _even((usable_h - crop_h) / 2))})
-    if not reliable_face or abs(cx_frac - 0.5) < 0.035:
-        # Sin cara fiable o cara centrada: recorte al centro
-        x = (sw - crop_w) / 2.0
+    mode = layout_mode if layout_mode in ("crop", "blur") else "auto"
+    crop_w = min(_even(usable_h * target_ar), _even(sw))
+    dur = max(0.5, float(t1) - float(t0))
+    if mode == "auto":
+        cuts = [c for c in _detect_scene_cuts(video, t0, t1) if t0 + 1.0 < c < t1 - 1.0]
+        bounds = [t0] + cuts + [t1]
     else:
-        x = cx_frac * sw - crop_w / 2.0
-        # Limitar el desplazamiento lateral a ±25% para no perder contexto
-        min_x = max(0.0, sw * 0.5 - crop_w / 2.0 - sw * 0.25)
-        max_x = min(sw - crop_w, sw * 0.5 - crop_w / 2.0 + sw * 0.25)
-        x = max(min_x, min(max_x, x))
-    x = max(0.0, min(sw - crop_w, x))
-    plan["crop_x"] = int(round(x / 2.0) * 2)
-    plan["layout"] = "crop"
-    log(
-        f"Encuadre: {plan['layout']} {crop_w}x{crop_h} x={plan['crop_x']} "
-        f"(cara: {'fiable' if reliable_face else ('no' if not plan['face_found'] else 'descartada')}, "
-        f"centro={plan['face_center']})"
+        bounds = [t0, t1]
+    bounds = [b for i, b in enumerate(bounds) if i == 0 or b - bounds[i - 1] >= 1.0]
+    # Presupuesto proporcional a la duración para que el análisis termine siempre
+    budget = min(20.0, 5.0 + 0.3 * dur)
+    all_faces = _detect_faces_timed(video, t0, t1, budget=budget)
+    segments = []
+    for a, b in zip(bounds[:-1], bounds[1:]):
+        label = f" {a - t0:.1f}-{b - t0:.1f}s" if len(bounds) > 2 else ""
+        faces = [(c, w) for (t, c, w) in all_faces if a - 0.2 <= t <= b + 0.2]
+        sp = _range_plan(faces, sw, usable_h, crop_w, mode, log=log, label=label)
+        sp["start"] = round(a - t0, 3)
+        sp["end"] = round(b - t0, 3)
+        segments.append(sp)
+    if not segments:
+        faces = [(c, w) for (_, c, w) in all_faces]
+        segments = [dict(_range_plan(faces, sw, usable_h, crop_w, mode, log=log), start=0.0, end=round(dur, 3))]
+    # Unir tramos seguidos con el mismo encuadre
+    merged: list[dict] = []
+    for sp in segments:
+        prev = merged[-1] if merged else None
+        if (
+            prev
+            and prev["layout"] == sp["layout"]
+            and prev["crop_x"] == sp["crop_x"]
+            and prev["crop_w"] == sp["crop_w"]
+            and prev["crop_h"] == sp["crop_h"]
+            and prev["crop_y"] == sp["crop_y"]
+        ):
+            prev["end"] = sp["end"]
+        else:
+            merged.append(sp)
+    segments = merged
+    layouts = {s["layout"] for s in segments}
+    first = segments[0]
+    plan.update(
+        {
+            "layout": first["layout"] if len(layouts) == 1 else "mixed",
+            "crop_w": first["crop_w"],
+            "crop_h": first["crop_h"],
+            "crop_x": first["crop_x"],
+            "crop_y": first["crop_y"],
+            "face_found": any(s.get("face_found") for s in segments),
+            "face_center": first.get("face_center"),
+            "segments": segments,
+            "layout_mode": mode,
+        }
     )
     return plan

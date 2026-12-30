@@ -38,9 +38,50 @@ def _run(cmd: list[str], cwd: Path | None = None, log=print, job_id: str | None 
         raise RuntimeError(f"FFmpeg falló:\n{tail}")
 
 
+def _segments_chain(segments: list[dict]) -> str:
+    """Filter_complex que aplica a cada tramo su encuadre y los une en un solo video 1080x1920 a 30 fps."""
+    tw, th = config.TARGET_W, config.TARGET_H
+    parts: list[str] = []
+    labels: list[str] = []
+    for i, seg in enumerate(segments):
+        s, e = float(seg.get("start", 0.0)), float(seg.get("end", 0.0))
+        head = f"[0:v]trim=start={s:.3f}:end={e:.3f},setpts=PTS-STARTPTS,"
+        layout = seg.get("layout", "crop")
+        if layout == "crop":
+            cw, ch = int(seg["crop_w"]), int(seg["crop_h"])
+            cx, cy = int(seg["crop_x"]), int(seg["crop_y"])
+            parts.append(head + f"crop={cw}:{ch}:{cx}:{cy},scale={tw}:{th}:flags=lanczos,setsar=1,fps=30[v{i}]")
+        elif layout == "fit":
+            parts.append(
+                head
+                + f"scale={tw}:{th}:force_original_aspect_ratio=increase:flags=lanczos,"
+                + f"crop={tw}:{th},setsar=1,fps=30[v{i}]"
+            )
+        else:
+            cw, ch = int(seg.get("crop_w") or 0), int(seg.get("crop_h") or 0)
+            cx, cy = int(seg.get("crop_x") or 0), int(seg.get("crop_y") or 0)
+            pre = f"crop={cw}:{ch}:{cx}:{cy}," if cw > 0 and ch > 0 else ""
+            parts.append(head + f"{pre}split=2[bgs{i}][fgs{i}]")
+            parts.append(
+                f"[bgs{i}]scale={tw}:{th}:force_original_aspect_ratio=increase,crop={tw}:{th},boxblur=30:2[bgb{i}]"
+            )
+            parts.append(f"[fgs{i}]scale={tw}:{th}:force_original_aspect_ratio=decrease:flags=lanczos[fgs{i}2]")
+            parts.append(
+                f"[bgb{i}][fgs{i}2]overlay=(W-w)/2:(H-h)/2:shortest=1,setsar=1,fps=30[v{i}]"
+            )
+        labels.append(f"[v{i}]")
+    parts.append("".join(labels) + f"concat=n={len(labels)}:v=1:a=0[v]")
+    return ";".join(parts)
+
+
 def _video_chain(plan: dict) -> tuple[str | None, str | None]:
     """Devuelve (filtro simple -vf, filter_complex) para llevar el tramo a 1080x1920 a 30 fps."""
     tw, th = config.TARGET_W, config.TARGET_H
+    segments = plan.get("segments") or []
+    if len(segments) > 1:
+        return None, _segments_chain(segments)
+    if len(segments) == 1:
+        plan = segments[0]
     layout = plan.get("layout", "crop")
     if layout == "crop":
         cw, ch = int(plan["crop_w"]), int(plan["crop_h"])
