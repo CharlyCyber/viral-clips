@@ -5,23 +5,36 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path
 
-from . import config
+from . import config, procs
 from .probe import ffmpeg_bin
 
 
-def _run(cmd: list[str], cwd: Path | None = None, log=print) -> None:
+def _run(cmd: list[str], cwd: Path | None = None, log=print, job_id: str | None = None, cancelled=None) -> None:
     log("ffmpeg " + " ".join(str(c) for c in cmd[:6]) + " ...")
-    proc = subprocess.run(
+    proc = subprocess.Popen(
         cmd,
         cwd=str(cwd) if cwd else None,
-        capture_output=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
         text=True,
         encoding="utf-8",
         errors="replace",
-        timeout=3600,
     )
+    if job_id:
+        procs.register(job_id, proc)
+    try:
+        out, err = proc.communicate(timeout=3600)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.communicate()
+        raise RuntimeError("FFmpeg tardó demasiado.") from None
+    finally:
+        if job_id:
+            procs.unregister(job_id, proc)
+    if cancelled is not None and cancelled():
+        raise RuntimeError("Trabajo cancelado.")
     if proc.returncode != 0:
-        tail = "\n".join((proc.stderr or proc.stdout or "").strip().splitlines()[-8:])
+        tail = "\n".join((err or out or "").strip().splitlines()[-8:])
         raise RuntimeError(f"FFmpeg falló:\n{tail}")
 
 
@@ -59,6 +72,8 @@ def render_clip(
     has_audio: bool = True,
     voiceover: str | Path | None = None,
     log=print,
+    job_id: str | None = None,
+    cancelled=None,
 ) -> None:
     """Corta [t0, t1] del `source`, lo encuadra a 1080x1920 y quema subtítulos/gancho en una pasada.
 
@@ -163,6 +178,8 @@ def render_clip(
         f"{dur:.3f}",
         str(out_path.resolve()),
     ]
-    _run(cmd, cwd=work_dir, log=log)
+    _run(cmd, cwd=work_dir, log=log, job_id=job_id, cancelled=cancelled)
+    if cancelled is not None and cancelled():
+        raise RuntimeError("Trabajo cancelado.")
     if not out_path.exists() or out_path.stat().st_size == 0:
         raise RuntimeError("FFmpeg no generó el clip.")

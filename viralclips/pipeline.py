@@ -21,11 +21,43 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import analyze, config, download, probe, reframe, render, subtitles, transcribe, translate, upload, voice
+from . import analyze, config, download, probe, procs, reframe, render, subtitles, transcribe, translate, upload, voice
 
 _JOBS_LOCK = threading.RLock()
 _JOB_LOCKS: dict[str, threading.RLock] = {}
 _EXECUTOR = ThreadPoolExecutor(max_workers=max(1, int(os.environ.get("MAX_CONCURRENT_JOBS", "1"))))
+_CANCEL: set[str] = set()
+
+
+class JobCancelled(Exception):
+    """El usuario canceló el trabajo."""
+
+
+def _is_cancelled(job_id: str) -> bool:
+    with _JOBS_LOCK:
+        return job_id in _CANCEL
+
+
+def _check_cancel(job_id: str) -> None:
+    if _is_cancelled(job_id):
+        raise JobCancelled("cancelado")
+
+
+def _cleanup_cancelled(jd: Path) -> None:
+    """Borra temporales de un trabajo cancelado (partes de descarga y trozos a medias)."""
+    for pat in ("*.part", "*.temp.*", "*.ytdl", "audio.wav"):
+        for f in jd.glob(pat):
+            try:
+                f.unlink(missing_ok=True)
+            except Exception:
+                pass
+    for d in jd.glob("*_tmp"):
+        shutil.rmtree(d, ignore_errors=True)
+    for f in jd.glob("clip_*.mp4.part"):
+        try:
+            f.unlink(missing_ok=True)
+        except Exception:
+            pass
 
 
 def _now() -> str:
@@ -104,6 +136,30 @@ def _append_log(job_id: str, message: str) -> None:
     _update(job_id, message=last[:300])
 
 
+def cancel_job(job_id: str) -> dict:
+    """Cancela un trabajo en cola o en curso: marca la bandera, mata sus procesos y guarda el estado."""
+    with _job_lock(job_id):
+        job = load_job(job_id)
+        if job is None:
+            raise KeyError("Trabajo no encontrado")
+        if job.get("status") in ("done", "error", "cancelled"):
+            return job
+        with _JOBS_LOCK:
+            _CANCEL.add(job_id)
+        try:
+            procs.kill_job(job_id)
+        except Exception:
+            pass
+        job.update(
+            status="cancelled",
+            stage="Cancelado",
+            message="Trabajo cancelado.",
+            finished_at=_now(),
+        )
+        save_job(job)
+        return job
+
+
 def create_job(
     url: str,
     subtitle_lang: str | None = None,
@@ -156,6 +212,7 @@ def _wav_duration(wav_path: Path) -> float:
 def _transcribe_job(job_id: str, audio: Path, wav: Path, duration: float, log) -> dict:
     """Gemini si hay clave (rápido en la nube); si no o si falla, Whisper local rápido."""
     transcript = None
+    _check_cancel(job_id)
     if config.GEMINI_API_KEY and config.GEMINI_TRANSCRIBE:
         model = config.GEMINI_TRANSCRIBE_MODEL or "gemini-transcribe-1"
         _update(
@@ -166,10 +223,15 @@ def _transcribe_job(job_id: str, audio: Path, wav: Path, duration: float, log) -
             message=f"Transcribiendo voz con Gemini '{model}' (capa gratuita)...",
         )
         try:
-            transcript = transcribe.gemini_transcribe(audio, duration, log=log)
+            transcript = transcribe.gemini_transcribe(
+                audio, duration, log=log, cancelled=lambda: _is_cancelled(job_id)
+            )
         except Exception as exc:  # noqa: BLE001
+            if _is_cancelled(job_id):
+                raise JobCancelled("cancelado") from exc
             log(f"Gemini no pudo transcribir ({exc}); se usa Whisper local.")
             transcript = None
+    _check_cancel(job_id)
     if transcript is None:
         _update(
             job_id,
@@ -190,6 +252,7 @@ def run_job(job_id: str) -> None:
 
     try:
         url = _load_url(job_id)
+        _check_cancel(job_id)
         _update(
             job_id,
             status="downloading",
@@ -198,8 +261,14 @@ def run_job(job_id: str) -> None:
             message="Descargando solo el audio de YouTube...",
         )
         audio, info = download.download_audio(
-            url, jd, log=log, progress=_download_progress(job_id, 3, 4)
+            url,
+            jd,
+            log=log,
+            progress=_download_progress(job_id, 3, 4),
+            job_id=job_id,
+            cancelled=lambda: _is_cancelled(job_id),
         )
+        _check_cancel(job_id)
         duration = float(info.get("duration") or 0.0)
         _update(
             job_id,
@@ -221,6 +290,7 @@ def run_job(job_id: str) -> None:
             duration = _wav_duration(wav)
             _update(job_id, duration=round(duration, 1))
 
+        _check_cancel(job_id)
         t_start = time.time()
         transcript = _transcribe_job(job_id, audio, wav, duration, log)
         _update(job_id, language=transcript.get("language"), transcriber=transcript.get("engine"))
@@ -234,9 +304,11 @@ def run_job(job_id: str) -> None:
             stage="Eligiendo momentos",
             message=f"Eligiendo los {config.CLIPS_PER_VIDEO} momentos con más potencial...",
         )
+        _check_cancel(job_id)
         moments = analyze.select_moments(
             transcript, wav, n=config.CLIPS_PER_VIDEO, use_ai=True, log=log
         )
+        _check_cancel(job_id)
         eng = moments[0]["source"] if moments else "local"
         _update(job_id, engine=eng, moments=moments)
 
@@ -260,6 +332,7 @@ def run_job(job_id: str) -> None:
         total = max(1, len(moments))
         for i, m in enumerate(moments):
             idx = i + 1
+            _check_cancel(job_id)
             m_start, m_end = float(m["start"]), float(m["end"])
             base_pct = 58 + int(40 * i / total)
             _update(
@@ -279,7 +352,10 @@ def run_job(job_id: str) -> None:
                 audio_src=audio,
                 log=log,
                 progress=_download_progress(job_id, base_pct, 6),
+                job_id=job_id,
+                cancelled=lambda: _is_cancelled(job_id),
             )
+            _check_cancel(job_id)
             sinfo = probe.probe_video(section)
             seg_dur = max(0.5, m_end - m_start)
             if sinfo["duration"] and sinfo["duration"] < seg_dur - 0.5:
@@ -343,6 +419,7 @@ def run_job(job_id: str) -> None:
                 encoding="utf-8",
             )
             final_path = jd / f"clip_{idx}.mp4"
+            _check_cancel(job_id)
             _update(
                 job_id,
                 progress=base_pct + int(17 / total),
@@ -360,7 +437,10 @@ def run_job(job_id: str) -> None:
                 has_audio=sinfo["has_audio"],
                 voiceover=voice_path,
                 log=log,
+                job_id=job_id,
+                cancelled=lambda: _is_cancelled(job_id),
             )
+            _check_cancel(job_id)
 
             clip = {
                 "index": idx,
@@ -395,6 +475,7 @@ def run_job(job_id: str) -> None:
 
             # Subida automática a YouTube (si está conectada y el trabajo lo pidió)
             if want_upload:
+                _check_cancel(job_id)
                 try:
                     _update(job_id, message=f"Subiendo el clip {idx}/{total} a YouTube...")
                     desc = f"{clip.get('hook', '')}\n\n#Shorts"
@@ -431,9 +512,26 @@ def run_job(job_id: str) -> None:
         )
         log("Trabajo terminado.")
     except Exception as exc:  # noqa: BLE001
-        log("ERROR: " + str(exc))
-        log(traceback.format_exc())
-        _update(job_id, status="error", stage="Error", progress=100, error=str(exc), message=str(exc))
+        if isinstance(exc, JobCancelled) or _is_cancelled(job_id):
+            _cleanup_cancelled(jd)
+            log("Trabajo cancelado por el usuario.")
+            with _job_lock(job_id):
+                job = load_job(job_id) or {}
+                job.update(
+                    status="cancelled",
+                    stage="Cancelado",
+                    message="Trabajo cancelado por el usuario.",
+                    error=None,
+                    finished_at=_now(),
+                )
+                save_job(job)
+        else:
+            log("ERROR: " + str(exc))
+            log(traceback.format_exc())
+            _update(job_id, status="error", stage="Error", progress=100, error=str(exc), message=str(exc))
+    finally:
+        with _JOBS_LOCK:
+            _CANCEL.discard(job_id)
 
 
 def _download_progress(job_id: str, base: int, span: int):

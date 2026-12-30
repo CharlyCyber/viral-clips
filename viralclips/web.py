@@ -156,6 +156,15 @@ def job_detail(job_id: str):
     return _public_job(job)
 
 
+@app.post("/api/jobs/{job_id}/cancel")
+def cancel(job_id: str):
+    try:
+        job = pipeline.cancel_job(job_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="Trabajo no encontrado.") from exc
+    return _public_job(job)
+
+
 @app.post("/api/jobs/{job_id}/clips/{index}/rerender")
 def rerender(job_id: str, index: int, req: RerenderRequest):
     job = pipeline.load_job(job_id)

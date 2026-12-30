@@ -15,7 +15,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import config, probe
+from . import config, probe, procs
 from .probe import ffmpeg_bin
 
 AUDIO_FMT = "ba[ext=m4a][abr<=64]/ba[ext=m4a]/ba/b"
@@ -67,10 +67,12 @@ def _progress_line(prefix: str, line: str, progress) -> None:
         pass
 
 
-def _run(cmd: list[str], timeout: int, what: str, retries: int = 2, progress=None):
+def _run(cmd: list[str], timeout: int, what: str, retries: int = 2, progress=None, job_id: str | None = None, cancelled=None):
     """Ejecuta yt-dlp leyendo su salida en vivo. Si YouTube responde 403 o hay un corte de red, reintenta."""
     last_tail = ""
     for attempt in range(retries + 1):
+        if cancelled is not None and cancelled():
+            raise DownloadError("Cancelado por el usuario.")
         try:
             proc = subprocess.Popen(
                 cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace"
@@ -89,6 +91,8 @@ def _run(cmd: list[str], timeout: int, what: str, retries: int = 2, progress=Non
         timer = threading.Timer(timeout, _kill)
         timer.daemon = True
         timer.start()
+        if job_id:
+            procs.register(job_id, proc)
         lines: list[str] = []
         try:
             for raw in proc.stdout:  # type: ignore[union-attr]
@@ -99,6 +103,10 @@ def _run(cmd: list[str], timeout: int, what: str, retries: int = 2, progress=Non
             proc.wait()
         finally:
             timer.cancel()
+            if job_id:
+                procs.unregister(job_id, proc)
+        if cancelled is not None and cancelled():
+            raise DownloadError("Cancelado por el usuario.")
         if timed_out.is_set():
             raise DownloadError(f"{what}: tardó demasiado (> {timeout // 60} min).")
         if proc.returncode == 0:
@@ -162,7 +170,14 @@ def _read_info(meta_file: Path, url: str, fallback: dict | None = None) -> dict:
     return info
 
 
-def download_audio(url: str, out_dir: Path, log=print, progress=None) -> tuple[Path, dict]:
+def download_audio(
+    url: str,
+    out_dir: Path,
+    log=print,
+    progress=None,
+    job_id: str | None = None,
+    cancelled=None,
+) -> tuple[Path, dict]:
     """Descarga solo el audio (m4a) y los metadatos. Reutiliza una descarga previa."""
     on_line = (lambda line: _progress_line("Descargando audio", line, progress)) if progress else None
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -185,7 +200,7 @@ def download_audio(url: str, out_dir: Path, log=print, progress=None) -> tuple[P
         url,
     ]
     log("Descargando audio de YouTube...")
-    _run(cmd, 900, "La descarga del audio", progress=on_line)
+    _run(cmd, 900, "La descarga del audio", progress=on_line, job_id=job_id, cancelled=cancelled)
     audio = None
     for ext in ("m4a", "webm", "mp3", "opus", "mp4", "mkv"):
         candidate = out_dir / f"audio.{ext}"
@@ -247,6 +262,8 @@ def download_section(
     audio_src: Path | None = None,
     log=print,
     progress=None,
+    job_id: str | None = None,
+    cancelled=None,
 ) -> Path:
     """Descarga solo el tramo [start, end] en video (hasta YT_MAX_HEIGHT) con su audio.
 
@@ -299,7 +316,14 @@ audio: es mucho más rápido que dejar que FFmpeg baje video y audio a la vez.
         ]
         log(f"Descargando el tramo {start:.1f}-{end:.1f}s del video...")
         try:
-            _run(cmd, 1200, "La descarga del tramo de video", progress=on_line)
+            _run(
+                cmd,
+                1200,
+                "La descarga del tramo de video",
+                progress=on_line,
+                job_id=job_id,
+                cancelled=cancelled,
+            )
             result = None
             for ext in ("mp4", "mkv", "webm"):
                 candidate = tmp_dir / f"section.{ext}"

@@ -145,6 +145,10 @@
     background:linear-gradient(90deg, var(--cyan), var(--blue-2)); box-shadow:0 0 14px rgba(69,230,255,.65)}
   .status-line{display:flex; justify-content:space-between; gap:12px; margin-top:13px; font-size:13px; color:var(--muted)}
   .status-line b{color:var(--text); font-weight:600}
+  .status-line .status-right{display:inline-flex; align-items:center; gap:10px; flex:none}
+  .status-line .btn-cancel{padding:5px 13px; font-size:12px; border-radius:99px; color:var(--text)}
+  .status-line .btn-cancel:hover{border-color:rgba(255,77,125,.55); color:#ff8aa8}
+  .job .s.cancelled{color:var(--muted); background:rgba(255,255,255,.10)}
   .err{
     max-width:820px; margin:24px auto 0; padding:16px 20px; border-radius:18px;
     background:rgba(255,77,125,.10); border:1px solid rgba(255,77,125,.40); color:#ffd7e1;
@@ -299,7 +303,10 @@
     <div class="bar"><i id="barFill"></i></div>
     <div class="status-line">
       <span><b id="stageText">Preparando…</b> · <span id="msgText"></span></span>
-      <span id="elapsed">0s</span>
+      <span class="status-right">
+        <span id="elapsed">0s</span>
+        <button class="btn btn-ghost btn-cancel" id="cancelBtn" type="button" hidden title="Detiene el trabajo actual y los que están en cola">Cancelar</button>
+      </span>
     </div>
   </section>
 
@@ -418,7 +425,7 @@ function setSteps(status, progress){
     const k = el.dataset.k;
     el.classList.remove('active','done');
     if (status === 'done') { el.classList.add('done'); return; }
-    if (status === 'error') return;
+    if (status === 'error' || status === 'cancelled') return;
     const idx = order.indexOf(k);
     if (idx < cur) el.classList.add('done');
     else if (idx === cur) el.classList.add('active');
@@ -438,26 +445,51 @@ function startElapsed(){
 function updateQueueUI(){
   const jobs = state.jobs || [];
   const total = jobs.length;
-  const activeIdx = jobs.findIndex(j => !['done','error'].includes(j.status));
+  const DONE = ['done','error','cancelled'];
+  const activeIdx = jobs.findIndex(j => !DONE.includes(j.status));
   const active = activeIdx >= 0 ? jobs[activeIdx] : null;
   const sum = jobs.reduce((s,j)=> s + (['done','error'].includes(j.status) ? 100 : (j.progress||0)), 0);
   const overall = total ? Math.round(sum / total) : 0;
   let stage = 'Listo', msg = '';
+  const cancelled = jobs.filter(j => j.status === 'cancelled').length;
   if (active) {
     stage = total > 1 ? `Video ${activeIdx+1}/${total} · ${active.stage || 'Procesando'}` : (active.stage || 'Procesando');
     msg = active.message || '';
   } else if (total) {
     const ok = jobs.filter(j=>j.status==='done').length;
-    msg = total > 1 ? `${ok} de ${total} videos con clips.` : (jobs[0].message || '');
+    msg = total > 1 ? `${ok} de ${total} videos con clips.${cancelled ? ` ${cancelled} cancelado(s).` : ''}` : (jobs[0].message || '');
     if (jobs.length === 1 && jobs[0].status === 'error') stage = 'Error';
+    if (cancelled && ok === 0) stage = 'Cancelado';
   }
   $('#stageText').textContent = stage;
   $('#msgText').textContent = msg;
   let st = active ? active.status : 'done';
-  if (!active && jobs.length && !jobs.some(j => j.status === 'done')) st = 'error';
+  if (!active && jobs.length && !jobs.some(j => j.status === 'done')) st = cancelled ? 'cancelled' : 'error';
   setSteps(st, overall);
-  if (!active && total) { clearInterval(state.tick); $('#elapsed').textContent = 'Listo'; }
+  const cancelBtn = $('#cancelBtn');
+  if (cancelBtn) {
+    if (!cancelBtn.dataset.busy) { cancelBtn.hidden = !active; cancelBtn.disabled = false; cancelBtn.textContent = 'Cancelar'; }
+  }
+  if (!active && total) { clearInterval(state.tick); $('#elapsed').textContent = cancelled && stage === 'Cancelado' ? 'Cancelado' : 'Listo'; }
   return active;
+}
+
+async function cancelRun(){
+  const DONE = ['done','error','cancelled'];
+  const pending = (state.jobs || []).filter(j => !DONE.includes(j.status));
+  if (!pending.length) return;
+  const btn = $('#cancelBtn');
+  btn.dataset.busy = '1'; btn.disabled = true; btn.textContent = 'Cancelando…';
+  $('#stageText').textContent = 'Cancelando…';
+  try {
+    await Promise.all(pending.map(j => api(`/api/jobs/${j.id}/cancel`, { method:'POST' }).catch(() => null)));
+    toast(pending.length > 1 ? 'Trabajos cancelados' : 'Trabajo cancelado');
+  } catch(e){ toast('Error: ' + e.message); }
+  finally {
+    delete btn.dataset.busy;
+    btn.hidden = true; btn.disabled = false; btn.textContent = 'Cancelar';
+    pollAll();
+  }
 }
 
 function showError(msg){
@@ -679,6 +711,8 @@ async function openJob(id){
     if (job.status === 'done') {
       updateQueueUI();
       appendJobResult(job);
+    } else if (job.status === 'cancelled') {
+      updateQueueUI();
     } else if (job.status === 'error') {
       updateQueueUI();
       showErrors([job.error || job.message || 'Error']);
@@ -701,7 +735,7 @@ async function loadHistory(){
     jobs.forEach(j => {
       const b = document.createElement('button');
       b.type = 'button'; b.className = 'job';
-      const label = { done: 'listo', error: 'error', queued: 'en cola' }[j.status] || `${j.progress||0}%`;
+      const label = { done: 'listo', error: 'error', cancelled: 'cancelado', queued: 'en cola' }[j.status] || `${j.progress||0}%`;
       b.innerHTML = `<span class="t">${esc(j.title || j.url)}</span><span class="s ${esc(j.status)}">${esc(label)}</span>`;
       b.addEventListener('click', ()=>openJob(j.id));
       list.appendChild(b);
@@ -710,6 +744,7 @@ async function loadHistory(){
 }
 
 $('#form').addEventListener('submit', submitForm);
+$('#cancelBtn').addEventListener('click', cancelRun);
 loadHealth();
 loadHistory();
 

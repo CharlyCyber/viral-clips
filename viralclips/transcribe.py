@@ -354,7 +354,7 @@ def _parse_gemini_response(data: dict, start: float, length: float, langs: Count
     return segments, missing_words
 
 
-def gemini_transcribe(audio_path: str | Path, duration: float, log=print) -> dict | None:
+def gemini_transcribe(audio_path: str | Path, duration: float, log=print, cancelled=None) -> dict | None:
     """Transcribe con gemini-transcribe-1 (capa gratuita). Devuelve None si no está disponible."""
     api_key = config.GEMINI_API_KEY
     if not api_key or not config.GEMINI_TRANSCRIBE:
@@ -402,16 +402,20 @@ def gemini_transcribe(audio_path: str | Path, duration: float, log=print) -> dic
 
     workers = max(1, min(n_chunks, config.GEMINI_TRANSCRIBE_WORKERS))
     results: dict[int, tuple[list[dict], int]] = {}
-    with cf.ThreadPoolExecutor(max_workers=workers) as pool:
-        futures = [pool.submit(_do_chunk, i) for i in range(n_chunks)]
-        try:
-            for fut in cf.as_completed(futures):
-                idx = futures.index(fut)
-                results[idx] = fut.result()
-        except Exception:
-            for fut in futures:
-                fut.cancel()
-            raise
+    pool = cf.ThreadPoolExecutor(max_workers=workers)
+    futures = [pool.submit(_do_chunk, i) for i in range(n_chunks)]
+    try:
+        for fut in cf.as_completed(futures):
+            idx = futures.index(fut)
+            results[idx] = fut.result()
+            if cancelled is not None and cancelled():
+                raise RuntimeError("Transcripción cancelada por el usuario.")
+    except Exception:
+        for fut in futures:
+            fut.cancel()
+        pool.shutdown(wait=False, cancel_futures=True)
+        raise
+    pool.shutdown(wait=True)
     for i in range(n_chunks):
         if i in results:
             segs, miss = results[i]
