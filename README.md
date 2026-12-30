@@ -178,3 +178,19 @@ Cada trabajo guarda en `data/jobs/<id>/`: `transcript.json`, `section_1.mp4` (tr
 - El primer trabajo descarga el modelo de Whisper (~500 MB para `small`); después funciona sin internet (salvo la descarga del video).
 - Los clips duran entre 18 y 55 s, alineados con frases completas para no cortar ideas.
 - Para monetizar, el contenido debe ser original: recortar videos ajenos no cumple las políticas de YouTube, TikTok ni Instagram.
+
+
+## Licencia y uso
+
+El código fuente original y la documentación de Viral Clips están disponibles
+bajo [PolyForm Noncommercial License 1.0.0](LICENSE). Se permite estudiar,
+modificar y redistribuir el proyecto para fines no comerciales. El uso comercial
+requiere una licencia escrita independiente de Charli Rodríguez.
+
+Las dependencias de terceros, FFmpeg, los modelos de transcripción, YouTube y
+cualquier vídeo, audio, música, imagen u otro material procesado conservan sus
+propios términos. Esta licencia no concede derechos sobre el contenido de
+terceros que el usuario descargue o procese.
+
+El proyecto es source-available con restricciones no comerciales; no es Open
+Source en el sentido formal de OSI.
