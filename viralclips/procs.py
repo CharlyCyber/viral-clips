@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
 import threading
 
@@ -30,8 +31,20 @@ def kill_job(job_id: str) -> int:
     killed = 0
     for proc in procs:
         try:
-            proc.kill()
+            if os.name == "nt":
+                # En Windows yt-dlp lanza ffmpeg como hijo; se mata el árbol completo.
+                subprocess.run(
+                    ["taskkill", "/F", "/T", "/PID", str(proc.pid)],
+                    capture_output=True,
+                    timeout=15,
+                )
+            else:
+                proc.kill()
             killed += 1
         except Exception:  # noqa: BLE001
-            pass
+            try:
+                proc.kill()
+                killed += 1
+            except Exception:  # noqa: BLE001
+                pass
     return killed

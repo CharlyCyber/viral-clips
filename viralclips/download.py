@@ -18,7 +18,7 @@ from pathlib import Path
 from . import config, probe, procs
 from .probe import ffmpeg_bin
 
-AUDIO_FMT = "ba[ext=m4a][abr<=64]/ba[ext=m4a]/ba/b"
+AUDIO_FMT = "ba[ext=m4a][abr<=64]/ba[ext=m4a]/ba/b[height<=144]/b"
 KEEP_FIELDS = ("title", "webpage_url", "id", "uploader", "duration", "thumbnail", "view_count")
 
 
@@ -31,6 +31,11 @@ def _base_cmd(url: str) -> list[str]:
     if shutil.which("node"):
         # yt-dlp moderno usa un runtime de JavaScript (node) para resolver retos de YouTube
         cmd += ["--js-runtimes", "node"]
+    # Cliente normal y, si YouTube pide iniciar sesión (control anti-bot), el reproductor
+    # incrustado (web_embedded), que suele seguir funcionando sin cookies.
+    cmd += ["--extractor-args", "youtube:player_client=default,web_embedded"]
+    # Varios fragmentos a la vez: las descargas HLS (vía alternativa) son mucho más rápidas.
+    cmd += ["--concurrent-fragments", "8"]
     if config.YT_COOKIES_FROM_BROWSER:
         cmd += ["--cookies-from-browser", config.YT_COOKIES_FROM_BROWSER]
     elif config.YT_COOKIES_FILE and Path(config.YT_COOKIES_FILE).exists():
@@ -132,8 +137,10 @@ def _run(cmd: list[str], timeout: int, what: str, retries: int = 2, progress=Non
     hint = ""
     if "Sign in to confirm" in last_tail or "not a bot" in last_tail:
         hint = (
-            "\nYouTube pidió confirmar que no eres un bot. Define YT_COOKIES_FROM_BROWSER=chrome"
-            " (o edge/firefox/brave, el navegador donde tengas sesión en YouTube) en .env y reintenta."
+            "\nYouTube pidió confirmar que no eres un bot, también por la vía alternativa."
+            " Exporta las cookies de YouTube (extensión «Get cookies.txt LOCALLY») a cookies.txt"
+            " y define YT_COOKIES_FILE=ruta/cookies.txt en .env, o usa Firefox y define"
+            " YT_COOKIES_FROM_BROWSER=firefox. Después reinicia el servidor y reintenta."
         )
     elif "403" in last_tail:
         hint = (
@@ -289,8 +296,8 @@ audio: es mucho más rápido que dejar que FFmpeg baje video y audio a la vez.
         attempts.append(
             (
                 "video",
-                f"bv*[ext=mp4][vcodec^=avc1][height<={height}][protocol^=http]/"
-                f"bv*[ext=mp4][height<={height}][protocol^=http]/bv*[height<={height}][protocol^=http]",
+                f"bv[ext=mp4][vcodec^=avc1][height<={height}][protocol^=http]/"
+                f"bv*[ext=mp4][vcodec^=avc1][height<={height}]/bv*[height<={height}]/b[height<={height}]",
             )
         )
     attempts.append(
