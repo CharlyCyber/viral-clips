@@ -52,8 +52,16 @@ def _video_chain(plan: dict) -> tuple[str | None, str | None]:
             f"crop={tw}:{th},setsar=1,fps=30"
         )
         return vf, None
+    # Fondo desenfocado: se usa la región indicada por el plan (source_w x source_h, en 0,0)
+    cw = int(plan.get("crop_w") or 0)
+    ch = int(plan.get("crop_h") or 0)
+    cx = int(plan.get("crop_x") or 0)
+    cy = int(plan.get("crop_y") or 0)
+    pre = ""
+    if cw > 0 and ch > 0:
+        pre = f"crop={cw}:{ch}:{cx}:{cy},"
     fc = (
-        f"[0:v]split=2[bgs][fgs];"
+        f"[0:v]{pre}split=2[bgs][fgs];"
         f"[bgs]scale={tw}:{th}:force_original_aspect_ratio=increase,crop={tw}:{th},boxblur=30:2[bgb];"
         f"[fgs]scale={tw}:{th}:force_original_aspect_ratio=decrease:flags=lanczos[fgs2];"
         f"[bgb][fgs2]overlay=(W-w)/2:(H-h)/2:shortest=1,setsar=1,fps=30[v]"

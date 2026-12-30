@@ -19,13 +19,13 @@ def _even(n: float) -> int:
     return max(2, v)
 
 
-def _detect_face_centers(video: str | Path, t0: float, t1: float) -> list[float]:
-    """Devuelve fracciones cx/ancho (0..1) de caras detectadas en el rango."""
+def _detect_face_centers(video: str | Path, t0: float, t1: float) -> list[tuple[float, float]]:
+    """Devuelve (cx/ancho, ancho de cara/ancho) de las caras detectadas en el rango."""
     import cv2
 
     import time
 
-    centers: list[float] = []
+    centers: list[tuple[float, float]] = []
     cap = cv2.VideoCapture(str(video))
     if not cap.isOpened():
         return centers
@@ -78,12 +78,12 @@ def _detect_face_centers(video: str | Path, t0: float, t1: float) -> list[float]
             for cascade in cascades:
                 faces = cascade.detectMultiScale(gray, scaleFactor=1.2, minNeighbors=5, minSize=(30, 30))
                 for (x, y, fw, fh) in faces:
-                    found.append((fw * fh, (x + fw / 2.0) / gray.shape[1]))
+                    found.append((fw * fh, (x + fw / 2.0) / gray.shape[1], fw / gray.shape[1]))
                 if found or time.time() > budget_end:
                     break
             if found:
                 found.sort(reverse=True)
-                centers.append(float(found[0][1]))
+                centers.append((float(found[0][1]), float(found[0][2])))
     finally:
         cap.release()
     return centers
@@ -116,29 +116,50 @@ def plan_layout(video: str | Path, t0: float, t1: float, info: dict, log=print) 
         plan["layout"] = "fit"
         return plan
     if src_ar < target_ar:
-        # Más estrecho que 9:16 (vertical muy alto): fondo desenfocado
+        # Más estrecho que 9:16 (vertical muy alto): fondo desenfocado con el cuadro completo
         plan["layout"] = "blur"
+        plan.update({"crop_w": sw, "crop_h": sh, "crop_x": 0, "crop_y": 0})
         return plan
 
-    # Más ancho que 9:16: recorte vertical centrado en la cara
+    # Más ancho que 9:16: se decide entre recorte sobre la cara o fondo desenfocado.
+    # Un recorte 9:16 de un video horizontal es una franja muy estrecha (23-31% del ancho):
+    # solo se usa si hay una cara grande y clara; si no, se muestra todo el cuadro.
     crop_h = usable_h
     crop_w = _even(crop_h * target_ar)
     crop_w = min(crop_w, _even(sw))
-    if crop_w >= sw * 0.94:
-        plan["layout"] = "blur"
-        return plan
-    plan.update({"crop_w": crop_w, "crop_h": crop_h, "crop_y": max(0, _even((usable_h - crop_h) / 2))})
-    centers = _detect_face_centers(video, t0, t1)
+    faces = _detect_face_centers(video, t0, t1)
+    centers = [c for c, _ in faces]
+    widths = [w for _, w in faces]
+    face_px = statistics.median(widths) * sw if widths else 0.0
+    cx_frac = 0.5
     if centers:
         med = statistics.median(centers)
         mean = sum(centers) / len(centers)
         cx_frac = 0.65 * med + 0.35 * mean
-    else:
-        cx_frac = 0.5
-    plan["face_found"] = len(centers) > 0
+    plan["face_found"] = len(faces) > 0
     plan["face_center"] = round(cx_frac, 3)
-    if not centers or abs(cx_frac - 0.5) < 0.035:
-        # Sin cara clara o centrada: recorte al centro
+    spread = (max(centers) - min(centers)) if centers else 0.0
+    # Cara fiable: detectada en varias muestras, grande, estable y que cabe con holgura en el recorte.
+    # Las pantallas, juegos y planos abiertos suelen dar detecciones sueltas o pequeñas (falsos positivos).
+    reliable_face = (
+        len(faces) >= 5
+        and face_px >= sw * 0.10
+        and crop_w >= face_px * 1.5
+        and spread <= 0.15
+    )
+    if crop_w >= sw * 0.94 or not reliable_face:
+        # Sin cara fiable (pantalla, juego, plano abierto): cuadro completo sobre fondo difuminado
+        plan["layout"] = "blur"
+        plan.update({"crop_w": sw, "crop_h": usable_h, "crop_x": 0, "crop_y": 0})
+        log(
+            f"Encuadre: blur {sw}x{usable_h} "
+            f"(cara: {'sí' if plan['face_found'] else 'no'}, centro={plan['face_center']})"
+        )
+        return plan
+
+    plan.update({"crop_w": crop_w, "crop_h": crop_h, "crop_y": max(0, _even((usable_h - crop_h) / 2))})
+    if abs(cx_frac - 0.5) < 0.035:
+        # Cara centrada: recorte al centro
         x = (sw - crop_w) / 2.0
     else:
         x = cx_frac * sw - crop_w / 2.0
@@ -150,6 +171,6 @@ def plan_layout(video: str | Path, t0: float, t1: float, info: dict, log=print) 
     plan["crop_x"] = int(round(x / 2.0) * 2)
     log(
         f"Encuadre: {plan['layout']} {crop_w}x{crop_h} x={plan['crop_x']} "
-        f"(cara: {'sí' if plan['face_found'] else 'no'}, centro={plan['face_center']})"
+        f"(cara: sí, centro={plan['face_center']})"
     )
     return plan

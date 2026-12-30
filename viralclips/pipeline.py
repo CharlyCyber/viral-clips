@@ -600,10 +600,14 @@ def rerender_clip(job_id: str, index: int, hook: str | None = None, title: str |
         voice_file = (clip.get("voiceover") or {}).get("file")
         voice_path = (jd / voice_file) if voice_file and (jd / voice_file).exists() else None
         offset = float(clip.get("section_offset", 0.0))
-        plan = clip.get("plan") or {
-            "layout": clip.get("layout", "crop"),
-            "crop_w": int(clip.get("plan", {}).get("crop_w", 0) or 0),
-        }
+        # Recalcular el encuadre con la versión actual (permite arreglar clips antiguos al regenerar)
+        sinfo = probe.probe_video(section)
+        dur = float(clip["duration"])
+        plan = reframe.plan_layout(section, offset, offset + dur, sinfo, log=log)
+        clip["plan"] = plan
+        clip["layout"] = plan["layout"]
+        clip["face_found"] = plan.get("face_found", False)
+        clip["face_center"] = plan.get("face_center")
         render.render_clip(
             section,
             offset,
